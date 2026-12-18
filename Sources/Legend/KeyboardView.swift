@@ -218,34 +218,39 @@ struct KeyboardView: View {
     }
 
     private func iconFirstContent(_ key: LegendKey, item: KeyDecoration, size: CGFloat, width: CGFloat) -> some View {
-        let titleSize = item.label.isEmpty ? max(9, min(24, size * 0.35)) :
-            fittedLabelSize(item.label, preferred: max(9, min(18, size * 0.26)), width: width - 10)
+        let hasAction = !item.label.isEmpty
+        let showAction = revealLabels && hasAction
+        let hasIcon = item.kind != .none
+        let cornerLegend = hasAction || hasIcon
         return ZStack(alignment: .topLeading) {
-            if item.kind != .none {
+            if hasIcon {
                 DecorationIcon(item: item, size: size * 0.74)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .opacity(revealLabels ? (contrast == .increased ? 0.16 : 0.30) : 1)
+                    .opacity(showAction ? (contrast == .increased ? 0.16 : 0.30) : 1)
             }
-            Text(item.label.isEmpty ? key.label : item.label)
-                .font(.system(size: titleSize, weight: .bold))
-                .lineLimit(2)
-                .minimumScaleFactor(0.68)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 4)
-                .padding(.top, item.label.isEmpty ? 0 : size * 0.13)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .opacity(revealLabels ? 1 : 0)
-            if !item.label.isEmpty {
-                Text(key.label)
-                    .font(.system(size: max(8, size * 0.18), weight: .semibold))
-                    .lineLimit(1)
-                    .padding(max(3, size * 0.09))
-                    .opacity(revealLabels ? 1 : 0)
+            if hasAction {
+                let titleSize = fittedLabelSize(item.label, preferred: max(9, min(18, size * 0.26)), width: width - 10)
+                Text(item.label)
+                    .font(.system(size: titleSize, weight: .bold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.68)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 4)
+                    .padding(.top, size * 0.13)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .shadow(color: .black.opacity(0.75), radius: 2, y: 1)
+                    .opacity(showAction ? 1 : 0)
             }
+            Text(key.label)
+                .font(.system(size: max(8, min(24, size * (cornerLegend ? 0.18 : 0.35))),
+                              weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: cornerLegend ? .topLeading : .center)
+                .padding(cornerLegend ? max(3, size * 0.09) : 3)
         }
         .foregroundStyle(.white)
-        .shadow(color: .black.opacity(revealLabels ? 0.75 : 0), radius: 2, y: 1)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: revealLabels)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: showAction)
         .accessibilityHidden(true)
     }
 

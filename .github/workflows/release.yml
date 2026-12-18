@@ -79,13 +79,18 @@ jobs:
           mkdir -p dist/pages
           touch dist/pages/.nojekyll
           archive="dist/Legend-$RELEASE_VERSION.zip"
-          if curl --fail --silent --show-error --location --proto-redir =https --retry 2 \
-              "https://matthewallen.me/legend/appcast.xml" -o dist/pages/appcast.xml; then
-            test -s dist/pages/appcast.xml
-          else
-            [[ "$(gh release list --limit 1 --json tagName --jq 'length')" == 0 ]]
-            rm -f dist/pages/appcast.xml
-          fi
+          feed_status=$(curl --silent --show-error --location --proto-redir =https --retry 2 \
+              --output dist/pages/appcast.xml --write-out '%{http_code}' \
+              "https://matthewallen.me/legend/appcast.xml")
+          case "$feed_status" in
+            200) test -s dist/pages/appcast.xml ;;
+            404)
+              feeds=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+                --jq '.[] | .assets[] | select(.name == "appcast.xml") | .name')
+              [[ -z "$feeds" ]]
+              rm -f dist/pages/appcast.xml ;;
+            *) echo "Unexpected appcast HTTP status $feed_status" >&2; exit 1 ;;
+          esac
           sparkle=$(scripts/sparkle.sh)
           signature=$(printf '%s' "$SPARKLE_PRIVATE_KEY" | "$sparkle/bin/sign_update" --ed-key-file - -p "$archive")
           extra=()

@@ -2,7 +2,7 @@
 
 ## Local development DMG
 
-`scripts/build-app.sh` and `scripts/package-dmg.sh` use the macOS Command Line Tools. The local DMG includes an ad hoc signed app for testing. Developer ID Gatekeeper approval and notarization require Apple credentials.
+`scripts/build-app.sh` and `scripts/package-dmg.sh` use the macOS Command Line Tools. The local DMG includes an ad hoc signed app for testing. Developer ID signing and notarization require Apple credentials. A GitHub release with a local-testing DMG does not seed the Sparkle appcast. Use the next version and build number for the first notarized release.
 
 ## GitHub configuration
 

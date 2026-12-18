@@ -136,8 +136,8 @@ struct SettingsView: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Keyboard overlay") {
-                Toggle("Show icons only in the overlay", isOn: $settings.config.overlayIconsOnly)
-                Text("Hold Shift to reveal key legends and shortcut labels.")
+                Toggle("Show larger icons in the overlay", isOn: $settings.config.overlayIconsOnly)
+                Text("Key legends stay visible. Hold Shift to reveal action labels.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -496,7 +496,7 @@ struct SettingsView: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 74, height: 74)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Legend").font(.largeTitle.weight(.semibold))
-                        Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0")")
+                        Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0")")
                             .foregroundStyle(.secondary)
                     }
                 }

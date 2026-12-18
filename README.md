@@ -4,7 +4,7 @@ Legend turns a physical modifier into Hyperkey and shows a keyboard reference fo
 
 ## Install and set up
 
-1. Install the DMG from [GitHub Releases](https://github.com/matthewjrallen/legend/releases) when a signed release is available. For the 0.1.0 local development build, use the DMG created by the build steps below.
+1. Get the latest version from [GitHub Releases](https://github.com/matthewjrallen/legend/releases). Check its release notes for Developer ID and notarization status. You can also build the DMG locally using the steps below.
 2. Drag Legend to Applications and open it. Pause any other remapper that uses the same key.
 3. Choose a trigger in setup or Hyperkey settings. Grant **Accessibility** when prompted. For **Caps Lock**, grant **Input Monitoring** as well. Recheck the status in Legend after granting access.
 4. Try one of your existing shortcuts, then hold the trigger for one second to see the keyboard.
@@ -15,7 +15,7 @@ Hyperkey settings let you omit Shift or temporarily pause remapping. A short tap
 
 Open Keyboard settings, choose UK ISO or US ANSI, and click a key. Enter a label and choose an SF Symbol, an installed app icon, an app icon with a small badge, or a custom image. Decorations follow physical positions. The symbol picker supports search, favourites, and recently used symbols. Enter an exact supported symbol name to use a symbol outside the curated catalogue.
 
-Use **Copy Decoration** and **Paste Decoration** to repeat a design. **Preview Overlay** shows the current keyboard for four seconds. The overlay spans the selected display and stays visible until Hyperkey is released. Appearance settings control hold delay, key height, opacity, display, and visible sections. In General, enable **Show icons only in the overlay** for larger icons with no key text. Hold either Shift key to reveal the text over dimmed icons.
+Use **Copy Decoration** and **Paste Decoration** to repeat a design. **Preview Overlay** shows the current keyboard for four seconds. The overlay spans the selected display and stays visible until Hyperkey is released. Appearance settings control hold delay, key height, opacity, display, and visible sections. In General, enable **Show larger icons in the overlay** to keep key legends visible while hiding action labels. Hold either Shift key to reveal the action labels over dimmed icons.
 
 To run Legend in the background, turn off the menu bar and Dock icons in General. Reopen its Settings by opening the running app from Spotlight, Alfred, Finder or Applications. Closing Settings leaves remapping active.
 
@@ -35,7 +35,7 @@ scripts/build-app.sh
 scripts/package-dmg.sh
 ```
 
-Outputs are `dist/Legend.app` and `dist/Legend-0.1.0.dmg`. The default build uses ad hoc signing for local development. Use `LEGEND_NATIVE_ONLY=1` for a host-only build. Use `LEGEND_WITH_SPARKLE=1` to include pinned Sparkle 2.10.1. The script can reuse an extracted package from `LEGEND_SPARKLE_DIR`, for example Lookout's cached Sparkle artifact.
+Outputs are `dist/Legend.app` and `dist/Legend-1.0.0.dmg`. The default build uses ad hoc signing for local development. Use `LEGEND_NATIVE_ONLY=1` for a host-only build. Use `LEGEND_WITH_SPARKLE=1` to include pinned Sparkle 2.10.1. The script can reuse an extracted package from `LEGEND_SPARKLE_DIR`, for example Lookout's cached Sparkle artifact.
 
 ## Compatibility and known limitations
 
