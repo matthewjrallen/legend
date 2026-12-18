@@ -1,0 +1,118 @@
+name: Publish an approved release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in Resources/Info.plist
+        required: true
+        type: string
+      prerelease:
+        description: Publish to the pre-release channel
+        type: boolean
+        default: true
+concurrency:
+  group: legend-release
+  cancel-in-progress: false
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    environment: release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LEGEND_WITH_SPARKLE: '1'
+      SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+      APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+      APPLE_NOTARY_PROFILE: legend-ci
+      RELEASE_VERSION: ${{ inputs.version }}
+      PRERELEASE: ${{ inputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate version and feed credentials
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RELEASE_VERSION" == "$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)" ]]
+          [[ "$RELEASE_VERSION" != 0.1.0 || "$PRERELEASE" == true ]]
+          [[ -n "$SPARKLE_PUBLIC_KEY" && "$APPLE_SIGNING_IDENTITY" == "Developer ID Application:"* ]]
+      - run: scripts/test.sh
+      - name: Install temporary signing credentials
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/legend.keychain-db"
+          password=$(openssl rand -hex 24)
+          printf '%s' "$APPLE_CERTIFICATE" | base64 -D > "$RUNNER_TEMP/legend.p12"
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 1800 "$keychain"
+          security import "$RUNNER_TEMP/legend.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          rm "$RUNNER_TEMP/legend.p12"
+          xcrun notarytool store-credentials "$APPLE_NOTARY_PROFILE" --keychain "$keychain" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_NOTARY_PASSWORD"
+      - name: Build, notarize and package
+        run: |
+          set -euo pipefail
+          scripts/build-app.sh
+          ditto -c -k --keepParent dist/Legend.app "$RUNNER_TEMP/Legend-notary.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/Legend-notary.zip" --keychain-profile "$APPLE_NOTARY_PROFILE" --wait
+          xcrun stapler staple dist/Legend.app
+          xcrun stapler validate dist/Legend.app
+          ditto -c -k --keepParent dist/Legend.app "dist/Legend-$RELEASE_VERSION.zip"
+          scripts/package-dmg.sh
+      - name: Sign update and prepare appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/pages
+          touch dist/pages/.nojekyll
+          archive="dist/Legend-$RELEASE_VERSION.zip"
+          if curl --fail --silent --show-error --location --retry 2 \
+              "https://matthewjrallen.github.io/legend/appcast.xml" -o dist/pages/appcast.xml; then
+            test -s dist/pages/appcast.xml
+          else
+            [[ "$(gh release list --limit 1 --json tagName --jq 'length')" == 0 ]]
+            rm -f dist/pages/appcast.xml
+          fi
+          sparkle=$(scripts/sparkle.sh)
+          signature=$(printf '%s' "$SPARKLE_PRIVATE_KEY" | "$sparkle/bin/sign_update" --ed-key-file - -p "$archive")
+          extra=()
+          if [[ "$PRERELEASE" == true ]]; then extra+=(--prerelease); fi
+          python3 scripts/append-appcast.py --feed dist/pages/appcast.xml --archive "$archive" \
+            --signature "$signature" --version "$RELEASE_VERSION" \
+            --build "$(plutil -extract CFBundleVersion raw Resources/Info.plist)" \
+            --minimum "$(plutil -extract LSMinimumSystemVersion raw Resources/Info.plist)" \
+            --repo "$GITHUB_REPOSITORY" --tag "v$RELEASE_VERSION" ${extra[@]+"${extra[@]}"}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/pages
+      - name: Publish GitHub release
+        run: |
+          set -euo pipefail
+          (cd dist && shasum -a 256 "Legend-$RELEASE_VERSION.dmg" "Legend-$RELEASE_VERSION.zip" > SHA256SUMS.txt)
+          extra=()
+          if [[ "$PRERELEASE" == true ]]; then extra+=(--prerelease); fi
+          gh release create "v$RELEASE_VERSION" --target "$GITHUB_SHA" --title "Legend $RELEASE_VERSION" \
+            --notes-file "docs/releases/$RELEASE_VERSION.md" ${extra[@]+"${extra[@]}"} \
+            "dist/Legend-$RELEASE_VERSION.dmg" "dist/Legend-$RELEASE_VERSION.zip" dist/SHA256SUMS.txt dist/pages/appcast.xml
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
