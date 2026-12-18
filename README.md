@@ -15,7 +15,7 @@ Hyperkey settings let you omit Shift or temporarily pause remapping. A short tap
 
 Open Keyboard settings, choose UK ISO or US ANSI, and click a key. Enter a label and choose an SF Symbol, an installed app icon, an app icon with a small badge, or a custom image. Decorations follow physical positions. The symbol picker supports search, favourites, and recently used symbols. Enter an exact supported symbol name to use a symbol outside the curated catalogue.
 
-Use **Copy Decoration** and **Paste Decoration** to repeat a design. **Preview Overlay** shows the current keyboard for four seconds. Appearance settings control hold delay, size, opacity, display, and visible sections.
+Use **Copy Decoration** and **Paste Decoration** to repeat a design. **Preview Overlay** shows the current keyboard for four seconds. The overlay spans the selected display and stays visible until Hyperkey is released. Appearance settings control hold delay, key height, opacity, display, and visible sections.
 
 To run Legend in the background, turn off the menu bar and Dock icons in General. Reopen its Settings by opening the running app from Spotlight, Alfred, Finder or Applications. Closing Settings leaves remapping active.
 

@@ -12,11 +12,15 @@ Caps Lock needs more than Core Graphics flags, which report the logical toggle. 
 
 `HyperState` owns hold, shortcut and release decisions. A cancellable main queue deadline shows the overlay after the configured delay. When a shortcut starts before that deadline, the overlay stays hidden for the current hold. A shortcut started after presentation leaves the overlay visible until release. Short taps use a separate 350 ms duration threshold.
 
-State is cleared on disable, trigger changes, tap timeout, sleep, session inactivity, and quit. A low-frequency health timer checks permission state, Secure Input, tap health, and missed releases for ordinary modifiers. Caps Lock also watches for removal of a held device. Tap and IOKit callbacks run on the main common run loop and do only input bookkeeping. The overlay is constructed after the hold delay and its contents are released when it closes.
+State is cleared on disable, trigger changes, tap timeout, sleep, session inactivity, and quit. A low-frequency health timer checks permission state, Secure Input, and tap health. Ordinary modifiers end a hold on their release event. Polling their virtual key state can falsely report a release while the event tap suppresses the trigger. The HID manager watches for removed keyboards. It opens the devices for raw input only when Caps Lock is the trigger. Tap and IOKit callbacks run on the main common run loop and do only input bookkeeping. The overlay is constructed after the hold delay and its contents are released when it closes.
 
 ## Windows and lifecycle
 
 The Settings window is a SwiftUI navigation split view hosted by an AppKit window. AppKit owns the menu bar, Dock activation policy and reopening. The overlay is a separate nonactivating panel that cannot become key or main and ignores mouse events. It uses a shared keyboard view with read-only keycaps. The panel joins Spaces when macOS permits it and respects Reduce Motion.
+
+## Future keyboard themes
+
+The keyboard editor and overlay share the keycap and deck drawing in `KeyboardView.swift`. A future theme selector can vary that drawing while keeping the physical layout and per-key decorations independent.
 
 ## Data
 

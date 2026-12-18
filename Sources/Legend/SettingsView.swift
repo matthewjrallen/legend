@@ -204,28 +204,38 @@ struct SettingsView: View {
                     Spacer()
                     Button("Reset Keyboard…") { nav.reset = true }.disabled(settings.config.decorations.isEmpty)
                 }
-                let unit = min(53, max(24, (proxy.size.width - 72) / 20.1))
+                let unit = min(56, KeyboardView.unit(fitting: proxy.size.width - 76,
+                                                     config: settings.config, showsNavigation: true))
                 ScrollView {
-                    KeyboardView(config: settings.config, selected: settings.selectedKey,
-                                 unit: unit) { key in
-                        settings.selectedKey = key.id
+                    VStack(alignment: .leading, spacing: 15) {
+                        KeyboardView(config: settings.config, selected: settings.selectedKey, unit: unit) {
+                            settings.selectedKey = $0.id
+                        }
+                        .padding(12)
+                        .modifier(KeyboardDeck())
+                        .frame(maxWidth: .infinity)
+
+                        DisclosureGroup("Extended keys", isExpanded: $nav.extended) {
+                            KeyboardView(config: settings.config, selected: settings.selectedKey, unit: unit,
+                                         onlyExtended: true) { settings.selectedKey = $0.id }
+                                .padding(12)
+                                .modifier(KeyboardDeck())
+                                .padding(.top, 8)
+                        }
                     }
-                    .padding(12)
-                    .background(.quaternary.opacity(0.36), in: RoundedRectangle(cornerRadius: 16))
-                    .frame(maxWidth: .infinity)
-                    if let key = selectedKey { inspector(key).padding(.top, 8) }
-                    else {
-                        ContentUnavailableView("Select a key", systemImage: "cursorarrow.click",
-                                               description: Text("Add a label or icon for a shortcut you already use."))
-                            .padding(.top, 12)
-                    }
-                    DisclosureGroup("Extended keys", isExpanded: $nav.extended) {
-                        KeyboardView(config: settings.config, selected: settings.selectedKey, unit: unit,
-                                     onlyExtended: true) { settings.selectedKey = $0.id }
-                            .padding(.top, 10)
-                    }
-                    .padding(.top, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, 6)
+                }
+                .frame(maxHeight: .infinity)
+
+                if let key = selectedKey {
+                    inspector(key)
+                } else {
+                    Label("Select a key to edit its label and icon.", systemImage: "cursorarrow.click")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(.quaternary.opacity(0.34), in: RoundedRectangle(cornerRadius: 12))
                 }
             }
             .padding(22)
@@ -433,7 +443,7 @@ struct SettingsView: View {
                     Text(settings.config.holdDelay.formatted(.number.precision(.fractionLength(2))) + " s")
                         .monospacedDigit().foregroundStyle(.secondary)
                 }
-                slider("Size", $settings.config.overlayScale, range: 0.65...1.25)
+                slider("Key height", $settings.config.overlayScale, range: 0.65...1.25)
                 slider("Opacity", $settings.config.overlayOpacity, range: 0.55...1)
                 Picker("Display", selection: $settings.config.display) {
                     ForEach(OverlayDisplay.allCases) { Text($0.title).tag($0) }

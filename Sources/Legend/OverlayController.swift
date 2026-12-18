@@ -6,29 +6,30 @@ import SwiftUI
     private var panel: NSPanel?
     private var previewTimer: DispatchWorkItem?
     private var presentations = 0
+    private var heldPresentation = false
 
     init(settings: LegendSettings) { self.settings = settings }
 
     func show(preview: Bool = false) {
         let config = settings.config
+        guard !preview || !heldPresentation else { return }
         guard let screen = targetScreen(config.display) else { return }
         let panel = panel ?? makePanel()
         self.panel = panel
-        let width = screen.visibleFrame.width
-        let height = screen.visibleFrame.height
-        let units: CGFloat = config.showNavigation ? 20.4 : 16.4
-        let hasExtended = config.showNavigation && (
-            KeyboardGeometry.keypad.flatMap { $0 }.contains { config.decorations[$0.id]?.isEmpty == false } ||
-            KeyboardGeometry.extendedFunctions.contains { config.decorations[$0.id]?.isEmpty == false }
-        )
-        let verticalUnits: CGFloat = hasExtended ? 15.3 : 8.4
-        let unit = min(46 * config.overlayScale, (width - 24) / units, (height - 64) / verticalUnits)
-        let host = NSHostingView(rootView: OverlaySurface(config: config, unit: unit))
+        let frame = screen.visibleFrame
+        let width = frame.width - 24
+        let unit = KeyboardView.unit(fitting: width - 2 * OverlaySurface.horizontalInset,
+                                     config: config, showsNavigation: config.showNavigation)
+        let rows = CGFloat(6 + KeyboardGeometry.overlayExtras(config).count)
+        let maxKeyHeight = (frame.height * 0.78 - 72) / (rows * 1.12)
+        let keyHeight = min(maxKeyHeight, min(82, max(36, unit * 0.91)) * config.overlayScale)
+        let host = NSHostingView(rootView: OverlaySurface(config: config, width: width,
+                                                           unit: unit, keyHeight: keyHeight))
         panel.contentView = host
         let size = host.fittingSize
-        let frame = screen.visibleFrame
-        panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,
-                              width: size.width, height: size.height), display: true)
+        panel.setFrame(NSRect(x: frame.minX + 12, y: frame.midY - size.height / 2,
+                              width: width, height: size.height), display: true)
+        heldPresentation = !preview
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let opacity = config.overlayOpacity
         presentations += 1
@@ -50,6 +51,7 @@ import SwiftUI
 
     func hide(immediate: Bool = false) {
         previewTimer?.cancel()
+        heldPresentation = false
         guard let panel, panel.isVisible else { return }
         presentations += 1
         let generation = presentations

@@ -72,7 +72,10 @@ import Sparkle
     @objc func openSettings() {
         if window == nil {
             let view = SettingsView(controller: self, settings: settings)
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1170, height: 760),
+            let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+            let available = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1360, height: 940)
+            let size = NSSize(width: min(1320, available.width - 32), height: min(900, available.height - 40))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
             window.title = "Legend Settings"
@@ -80,8 +83,9 @@ import Sparkle
             window.isReleasedWhenClosed = false
             window.minSize = NSSize(width: 735, height: 520)
             window.contentViewController = NSHostingController(rootView: view)
-            window.center()
-            window.setFrameAutosaveName("Legend Settings")
+            window.setFrameOrigin(NSPoint(x: available.midX - window.frame.width / 2,
+                                          y: available.midY - window.frame.height / 2))
+            window.setFrameAutosaveName("Legend Settings Keyboard Editor")
             self.window = window
         }
         if window?.isMiniaturized == true { window?.deminiaturize(nil) }

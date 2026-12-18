@@ -15,7 +15,8 @@ import IOKit.hid
     private var source: CFRunLoopSource?
     private var healthTimer: Timer?
     private var holdTask: DispatchWorkItem?
-    private var rawCaps: IOHIDManager?
+    private var keyboardDevices: IOHIDManager?
+    private var readsCapsInput = false
     private var capsDevices: Set<ObjectIdentifier> = []
     private var capsBaseline: UInt64 = 0
     private var physical: UInt64 = 0
@@ -24,7 +25,6 @@ import IOKit.hid
     private var asleep = false
     private var locked = false
     private var paused = false
-    private var missingTriggerSamples = 0
     private let tag: Int64 = 0x4C4547454E44
     private let eventSource = CGEventSource(stateID: .privateState)
     private var notifications: [(NotificationCenter, NSObjectProtocol)] = []
@@ -120,14 +120,8 @@ import IOKit.hid
         else {
             if let tap, !CGEvent.tapIsEnabled(tap: tap) { recoverTap() }
             if tap == nil { attach() }
-            if state.held, settings.config.trigger != .capsLock {
-                let pressed = CGEventSource.keyState(.hidSystemState, key: settings.config.trigger.code)
-                missingTriggerSamples = pressed ? 0 : missingTriggerSamples + 1
-                if missingTriggerSamples >= 2 {
-                    resetHold()
-                    triggerIsDown = false
-                }
-            }
+            // A suppressed modifier is not reliably represented by Quartz key-state polling.
+            // Leave active holds to their release event or a tap/session reset.
             let ready = tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
             setStatus(ready ? "Hyperkey is active" : "Waiting for keyboard access")
             return
@@ -164,7 +158,7 @@ import IOKit.hid
             }
         }
         guard let newTap = candidate, let runLoopSource = CFMachPortCreateRunLoopSource(nil, newTap, 0) else { return }
-        if settings.config.trigger == .capsLock && !startRawCaps(context) {
+        if !watchKeyboardDevices(context, readCapsInput: settings.config.trigger == .capsLock) {
             CFMachPortInvalidate(newTap)
             return
         }
@@ -182,11 +176,12 @@ import IOKit.hid
         resetHold()
         triggerIsDown = false
         suppressUntilRelease = false
-        if let rawCaps {
-            IOHIDManagerUnscheduleFromRunLoop(rawCaps, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-            IOHIDManagerClose(rawCaps, IOOptionBits(0))
+        if let keyboardDevices {
+            IOHIDManagerUnscheduleFromRunLoop(keyboardDevices, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+            if readsCapsInput { IOHIDManagerClose(keyboardDevices, IOOptionBits(0)) }
         }
-        rawCaps = nil
+        keyboardDevices = nil
+        readsCapsInput = false
         capsDevices.removeAll()
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let tap { CFMachPortInvalidate(tap) }
@@ -203,33 +198,45 @@ import IOKit.hid
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
     }
 
-    private func startRawCaps(_ context: UnsafeMutableRawPointer) -> Bool {
+    private func watchKeyboardDevices(_ context: UnsafeMutableRawPointer, readCapsInput: Bool) -> Bool {
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(0))
         IOHIDManagerSetDeviceMatching(manager, [kIOHIDDeviceUsagePageKey: 1, kIOHIDDeviceUsageKey: 6] as CFDictionary)
-        IOHIDManagerSetInputValueMatching(manager, [kIOHIDElementUsagePageKey: 7, kIOHIDElementUsageKey: 0x39] as CFDictionary)
-        IOHIDManagerRegisterInputValueCallback(manager, { info, result, _, value in
-            guard result == kIOReturnSuccess, let info else { return }
-            let element = IOHIDValueGetElement(value)
-            guard IOHIDElementGetUsagePage(element) == 7, IOHIDElementGetUsage(element) == 0x39 else { return }
-            let device = IOHIDElementGetDevice(element)
-            let down = IOHIDValueGetIntegerValue(value) != 0
-            MainActor.assumeIsolated {
-                let service = Unmanaged<HyperService>.fromOpaque(info).takeUnretainedValue()
-                service.handleCaps(device: ObjectIdentifier(device), down: down)
-            }
-        }, context)
         IOHIDManagerRegisterDeviceRemovalCallback(manager, { info, _, _, device in
             guard let info else { return }
             MainActor.assumeIsolated {
                 let service = Unmanaged<HyperService>.fromOpaque(info).takeUnretainedValue()
-                if service.capsDevices.remove(ObjectIdentifier(device)) != nil && service.capsDevices.isEmpty {
-                    service.resetHold()
+                if service.readsCapsInput {
+                    if service.capsDevices.remove(ObjectIdentifier(device)) != nil && service.capsDevices.isEmpty {
+                        service.resetHold()
+                    }
+                } else if service.state.held {
+                    service.recoverTap()
                 }
             }
         }, context)
-        guard IOHIDManagerOpen(manager, IOOptionBits(0)) == kIOReturnSuccess else { return false }
+
+        // Ordinary triggers only observe keyboard connection changes.
+        if readCapsInput {
+            IOHIDManagerSetInputValueMatching(manager, [
+                kIOHIDElementUsagePageKey: 7, kIOHIDElementUsageKey: 0x39
+            ] as CFDictionary)
+            IOHIDManagerRegisterInputValueCallback(manager, { info, result, _, value in
+                guard result == kIOReturnSuccess, let info else { return }
+                let element = IOHIDValueGetElement(value)
+                guard IOHIDElementGetUsagePage(element) == 7, IOHIDElementGetUsage(element) == 0x39 else { return }
+                let device = IOHIDElementGetDevice(element)
+                let down = IOHIDValueGetIntegerValue(value) != 0
+                MainActor.assumeIsolated {
+                    let service = Unmanaged<HyperService>.fromOpaque(info).takeUnretainedValue()
+                    service.handleCaps(device: ObjectIdentifier(device), down: down)
+                }
+            }, context)
+            guard IOHIDManagerOpen(manager, IOOptionBits(0)) == kIOReturnSuccess else { return false }
+        }
+
+        readsCapsInput = readCapsInput
+        keyboardDevices = manager
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-        rawCaps = manager
         return true
     }
 
@@ -296,7 +303,6 @@ import IOKit.hid
 
     private func begin(proxy: CGEventTapProxy?) {
         guard !state.held else { return }
-        missingTriggerSamples = 0
         pressTime = ProcessInfo.processInfo.systemUptime
         otherModifierUsed = false
         displayModifiers = ModifierFlags.hyperSides(trigger: settings.config.trigger.code, shift: settings.config.includeShift)

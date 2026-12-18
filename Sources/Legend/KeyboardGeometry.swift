@@ -15,8 +15,7 @@ struct LegendKey: Identifiable {
 }
 
 enum KeyboardGeometry {
-    private static let escape = LegendKey(53, "esc", name: "Escape")
-    static let functions = [escape] + zip([122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111], 1...12)
+    static let functions = [LegendKey(53, "esc", 1.35, name: "Escape")] + zip([122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111], 1...12)
         .map { LegendKey($0.0, "F\($0.1)") }
     static let navigation = [
         [LegendKey(114, "help", name: "Help or Insert"), LegendKey(115, "↖", name: "Home"), LegendKey(116, "⇞", name: "Page Up")],
@@ -45,6 +44,15 @@ enum KeyboardGeometry {
                 [.init(6,"Z"), .init(7,"X"), .init(8,"C"), .init(9,"V"), .init(11,"B"), .init(45,"N"), .init(46,"M"), .init(43,","), .init(47,"."), .init(44,"/"), .init(60,"⇧",2.4,name:"Right Shift")],
             [.init(63,"fn",name:"Function"), .init(59,"⌃",name:"Left Control"), .init(58,"⌥",name:"Left Option"), .init(55,"⌘",1.3,name:"Left Command"), .init(49,"space",6.1,name:"Space"), .init(54,"⌘",1.3,name:"Right Command"), .init(61,"⌥",name:"Right Option"), .init(62,"⌃",name:"Right Control")]
         ]
+    }
+
+    static func overlayExtras(_ config: LegendConfiguration) -> [[LegendKey]] {
+        let candidates = (config.showFunctionRow ? extendedFunctions : []) +
+            (config.showNavigation ? keypad.flatMap { $0 } : [])
+        let decorated = candidates.filter { config.decorations[$0.id]?.isEmpty == false }
+        return stride(from: 0, to: decorated.count, by: 12).map { start in
+            Array(decorated[start..<min(start + 12, decorated.count)])
+        }
     }
 
     static var allKeys: [LegendKey] {
