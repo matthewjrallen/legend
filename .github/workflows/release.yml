@@ -79,8 +79,8 @@ jobs:
           mkdir -p dist/pages
           touch dist/pages/.nojekyll
           archive="dist/Legend-$RELEASE_VERSION.zip"
-          if curl --fail --silent --show-error --location --retry 2 \
-              "https://matthewjrallen.github.io/legend/appcast.xml" -o dist/pages/appcast.xml; then
+          if curl --fail --silent --show-error --location --proto-redir =https --retry 2 \
+              "https://matthewallen.me/legend/appcast.xml" -o dist/pages/appcast.xml; then
             test -s dist/pages/appcast.xml
           else
             [[ "$(gh release list --limit 1 --json tagName --jq 'length')" == 0 ]]

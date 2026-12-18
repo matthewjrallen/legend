@@ -6,7 +6,7 @@
 
 ## GitHub configuration
 
-Set the Pages source for `matthewjrallen/legend` to **GitHub Actions**. Create a `release` environment and enable required reviewers if desired. The workflow runs by manual dispatch from `main`; dispatch it after reviewing the release pull request and completing the physical Mac checklist.
+The Pages source for `matthewjrallen/legend` is **GitHub Actions**. The appcast uses the repository’s inherited Pages domain directly over HTTPS. Create a `release` environment and enable required reviewers if desired. The workflow runs by manual dispatch from `main`; dispatch it after reviewing the release pull request and completing the physical Mac checklist.
 
 Set these environment variables in GitHub:
 
@@ -27,7 +27,7 @@ Never put signing credentials in Git. Use the same Sparkle public key in every u
 1. Increment `CFBundleVersion` monotonically in `Resources/Info.plist`. Set the matching marketing version and add `docs/releases/<version>.md`.
 2. Use a `release/<version>` branch and merge its reviewed PR to `main`.
 3. Dispatch **Publish an approved release** with that version and the intended channel. Version 0.1.0 must stay a pre-release.
-4. Verify the GitHub release assets and Pages deployment. The workflow notarizes both the app and installer, signs the ZIP for Sparkle, retains earlier appcast entries, and deploys `https://matthewjrallen.github.io/legend/appcast.xml`.
+4. Verify the GitHub release assets and Pages deployment. The workflow notarizes both the app and installer, signs the ZIP for Sparkle, retains earlier appcast entries, and deploys `https://matthewallen.me/legend/appcast.xml`.
 5. If release creation succeeds but Pages deployment fails, rerun only the failed deploy job. The release also stores a copy of the generated appcast for recovery.
 
 The pre-release channel includes stable items as well. Choose the update channel in About settings.

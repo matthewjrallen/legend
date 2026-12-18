@@ -29,7 +29,7 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>SUFeedURL</key>
-	<string>https://matthewjrallen.github.io/legend/appcast.xml</string>
+	<string>https://matthewallen.me/legend/appcast.xml</string>
 	<key>SUVerifyUpdateBeforeExtraction</key>
 	<true/>
 </dict>
