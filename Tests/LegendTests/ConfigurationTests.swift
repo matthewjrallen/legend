@@ -7,6 +7,7 @@ import Testing
     config.trigger = .capsLock
     config.layout = .ukISO
     config.display = .active
+    config.overlayIconsOnly = true
     config.decorations["18"] = KeyDecoration(label: "Capture", kind: .badged,
         app: AppReference(bundleID: "com.example.capture", name: "Capture", path: "/Applications/Capture.app"),
         badge: "camera", style: .tint, tint: "38CA9A")
@@ -23,6 +24,20 @@ import Testing
     #expect(config.decorations["18"]?.kind == .symbol)
     #expect(config.decorations["18"]?.label == "Capture")
     #expect(config.holdDelay == 1.0)
+}
+
+@Test func configurationWithoutIconOnlyPreferenceKeepsExistingSettings() throws {
+    var previous = LegendConfiguration()
+    previous.layout = .ukISO
+    previous.decorations["18"] = KeyDecoration(label: "Capture", kind: .symbol, symbol: "camera")
+
+    let encoded = try JSONEncoder().encode(previous)
+    var legacy = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    legacy.removeValue(forKey: "overlayIconsOnly")
+
+    let restored = try LegendConfiguration.decode(JSONSerialization.data(withJSONObject: legacy))
+    #expect(restored == previous)
+    #expect(!restored.overlayIconsOnly)
 }
 
 @Test func rejectsOutOfBoundsConfiguration() throws {

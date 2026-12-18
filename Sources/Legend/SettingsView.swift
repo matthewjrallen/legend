@@ -135,6 +135,11 @@ struct SettingsView: View {
                 Text("To reopen Settings with both icons hidden, open Legend from Spotlight, Alfred, or Applications.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            Section("Keyboard overlay") {
+                Toggle("Show icons only in the overlay", isOn: $settings.config.overlayIconsOnly)
+                Text("Hold Shift to reveal key legends and shortcut labels.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }
@@ -451,6 +456,7 @@ struct SettingsView: View {
             }
             Section("Keyboard sections") {
                 Toggle("Show unconfigured key labels", isOn: $settings.config.showEmptyLabels)
+                    .disabled(settings.config.overlayIconsOnly)
                 Toggle("Show function row", isOn: $settings.config.showFunctionRow)
                 Toggle("Show navigation and arrow keys", isOn: $settings.config.showNavigation)
             }

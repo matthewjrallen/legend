@@ -1,8 +1,17 @@
 import AppKit
 import SwiftUI
 
+@MainActor final class OverlayLabelState: ObservableObject {
+    @Published private(set) var shiftHeld = false
+
+    func setShiftHeld(_ held: Bool) {
+        if shiftHeld != held { shiftHeld = held }
+    }
+}
+
 @MainActor final class OverlayController {
     private let settings: LegendSettings
+    let labels = OverlayLabelState()
     private var panel: NSPanel?
     private var previewTimer: DispatchWorkItem?
     private var presentations = 0
@@ -23,8 +32,8 @@ import SwiftUI
         let rows = CGFloat(6 + KeyboardGeometry.overlayExtras(config).count)
         let maxKeyHeight = (frame.height * 0.78 - 72) / (rows * 1.12)
         let keyHeight = min(maxKeyHeight, min(82, max(36, unit * 0.91)) * config.overlayScale)
-        let host = NSHostingView(rootView: OverlaySurface(config: config, width: width,
-                                                           unit: unit, keyHeight: keyHeight))
+        let host = NSHostingView(rootView: OverlaySurface(config: config, width: width, unit: unit,
+                                                           keyHeight: keyHeight, labels: labels))
         panel.contentView = host
         let size = host.fittingSize
         panel.setFrame(NSRect(x: frame.minX + 12, y: frame.midY - size.height / 2,

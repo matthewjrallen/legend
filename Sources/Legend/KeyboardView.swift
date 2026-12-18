@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct KeyboardView: View {
@@ -6,10 +7,12 @@ struct KeyboardView: View {
     var unit: CGFloat = 44
     var keyHeight: CGFloat? = nil
     var overlay = false
+    var revealLabels = false
     var onlyExtended = false
     var select: ((LegendKey) -> Void)?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let gapRatio: CGFloat = 0.09
     private var gap: CGFloat { unit * Self.gapRatio }
@@ -144,7 +147,9 @@ struct KeyboardView: View {
                 .help(key.name)
         } else {
             cap(key, width: width, height: height, lowerWidth: lowerWidth)
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(key.name)
+                .accessibilityValue(config.decorations[key.id]?.label ?? "")
         }
     }
 
@@ -165,32 +170,36 @@ struct KeyboardView: View {
         let bevel = min(2.5, size * 0.065)
 
         return ZStack(alignment: .topLeading) {
-            if assigned {
-                VStack(spacing: max(1, size * 0.035)) {
-                    if item.kind != .none { DecorationIcon(item: item, size: size * 0.39) }
-                    if !item.label.isEmpty {
-                        Text(item.label)
-                            .font(.system(size: max(9, min(18, size * 0.225)), weight: .semibold))
-                            .lineLimit(size > 42 ? 2 : 1)
-                            .minimumScaleFactor(0.72)
-                            .multilineTextAlignment(.center)
+            if overlay && config.overlayIconsOnly {
+                iconFirstContent(key, item: item, size: size, width: width)
+            } else {
+                if assigned {
+                    VStack(spacing: max(1, size * 0.035)) {
+                        if item.kind != .none { DecorationIcon(item: item, size: size * 0.39) }
+                        if !item.label.isEmpty {
+                            Text(item.label)
+                                .font(.system(size: max(9, min(18, size * 0.225)), weight: .semibold))
+                                .lineLimit(size > 42 ? 2 : 1)
+                                .minimumScaleFactor(0.72)
+                                .multilineTextAlignment(.center)
+                        }
                     }
+                    .padding(.horizontal, 3)
+                    .padding(.top, max(5, size * 0.14))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .foregroundStyle(.white)
                 }
-                .padding(.horizontal, 3)
-                .padding(.top, max(5, size * 0.14))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(.white)
+                Text(key.label)
+                    .font(.system(size: max(9, min(24, size * (assigned ? 0.19 : (small ? 0.28 : 0.38)))),
+                                  weight: assigned ? .medium : .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .foregroundStyle(legends)
+                    .opacity(!overlay || assigned || config.showEmptyLabels ? 1 : 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: assigned ? .topLeading : .center)
+                    .padding(assigned ? max(3, size * 0.105) : 3)
+                    .accessibilityHidden(true)
             }
-            Text(key.label)
-                .font(.system(size: max(9, min(24, size * (assigned ? 0.19 : (small ? 0.28 : 0.38)))),
-                              weight: assigned ? .medium : .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-                .foregroundStyle(legends)
-                .opacity(!overlay || assigned || config.showEmptyLabels ? 1 : 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: assigned ? .topLeading : .center)
-                .padding(assigned ? max(3, size * 0.105) : 3)
-                .accessibilityHidden(true)
         }
         .environment(\.colorScheme, .dark)
         .frame(width: width, height: max(1, height - bevel))
@@ -206,6 +215,46 @@ struct KeyboardView: View {
         }
         .contentShape(shape)
         .padding(.bottom, bevel)
+    }
+
+    private func iconFirstContent(_ key: LegendKey, item: KeyDecoration, size: CGFloat, width: CGFloat) -> some View {
+        let titleSize = item.label.isEmpty ? max(9, min(24, size * 0.35)) :
+            fittedLabelSize(item.label, preferred: max(9, min(18, size * 0.26)), width: width - 10)
+        return ZStack(alignment: .topLeading) {
+            if item.kind != .none {
+                DecorationIcon(item: item, size: size * 0.74)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(revealLabels ? (contrast == .increased ? 0.16 : 0.30) : 1)
+            }
+            Text(item.label.isEmpty ? key.label : item.label)
+                .font(.system(size: titleSize, weight: .bold))
+                .lineLimit(2)
+                .minimumScaleFactor(0.68)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 4)
+                .padding(.top, item.label.isEmpty ? 0 : size * 0.13)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .opacity(revealLabels ? 1 : 0)
+            if !item.label.isEmpty {
+                Text(key.label)
+                    .font(.system(size: max(8, size * 0.18), weight: .semibold))
+                    .lineLimit(1)
+                    .padding(max(3, size * 0.09))
+                    .opacity(revealLabels ? 1 : 0)
+            }
+        }
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(revealLabels ? 0.75 : 0), radius: 2, y: 1)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: revealLabels)
+        .accessibilityHidden(true)
+    }
+
+    private func fittedLabelSize(_ label: String, preferred: CGFloat, width: CGFloat) -> CGFloat {
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: preferred, weight: .bold)]
+        let longestWord = label.split(whereSeparator: \.isWhitespace)
+            .map { (String($0) as NSString).size(withAttributes: attributes).width }
+            .max() ?? 0
+        return max(8, preferred * min(1, width / max(longestWord, 1)))
     }
 }
 
@@ -262,6 +311,7 @@ struct OverlaySurface: View {
     let width: CGFloat
     let unit: CGFloat
     let keyHeight: CGFloat
+    @ObservedObject var labels: OverlayLabelState
     static let horizontalInset: CGFloat = 27
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 24, style: .continuous) }
 
@@ -277,7 +327,8 @@ struct OverlaySurface: View {
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 2)
-            KeyboardView(config: config, unit: unit, keyHeight: keyHeight, overlay: true)
+            KeyboardView(config: config, unit: unit, keyHeight: keyHeight, overlay: true,
+                         revealLabels: config.overlayIconsOnly && labels.shiftHeld)
                 .padding(13)
                 .modifier(KeyboardDeck())
         }

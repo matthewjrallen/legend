@@ -164,7 +164,9 @@ import IOKit.hid
         }
         tap = newTap
         source = runLoopSource
-        physical = CGEventSource.flagsState(.hidSystemState).rawValue
+        let flags = CGEventSource.flagsState(.hidSystemState)
+        physical = flags.rawValue
+        overlay.labels.setShiftHeld(flags.contains(.maskShift))
         capsBaseline = physical & ModifierFlags.caps
         suppressUntilRelease = settings.config.trigger != .capsLock &&
             CGEventSource.keyState(.hidSystemState, key: settings.config.trigger.code)
@@ -174,6 +176,7 @@ import IOKit.hid
 
     private func detach() {
         resetHold()
+        overlay.labels.setShiftHeld(false)
         triggerIsDown = false
         suppressUntilRelease = false
         if let keyboardDevices {
@@ -196,6 +199,7 @@ import IOKit.hid
         suppressUntilRelease = settings.config.trigger != .capsLock &&
             CGEventSource.keyState(.hidSystemState, key: settings.config.trigger.code)
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        overlay.labels.setShiftHeld(CGEventSource.flagsState(.hidSystemState).contains(.maskShift))
     }
 
     private func watchKeyboardDevices(_ context: UnsafeMutableRawPointer, readCapsInput: Bool) -> Bool {
@@ -260,6 +264,11 @@ import IOKit.hid
         let key = keyboard ? UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode)) : 0
         let flags = event.flags.rawValue
         physical = flags
+
+        // Only real Shift transitions reach this point. Our Hyperkey modifiers are tagged.
+        if type == .flagsChanged && (key == 56 || key == 60) {
+            overlay.labels.setShiftHeld(event.flags.contains(.maskShift))
+        }
 
         if trigger == .capsLock && keyboard && key == trigger.code { return nil }
         if trigger != .capsLock && type == .flagsChanged && key == trigger.code,

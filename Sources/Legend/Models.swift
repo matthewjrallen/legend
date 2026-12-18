@@ -115,6 +115,7 @@ struct LegendConfiguration: Codable, Equatable {
     var decorations: [String: KeyDecoration] = [:]
     var menuBar = true
     var dock = true
+    var overlayIconsOnly = false
     var showEmptyLabels = true
     var showFunctionRow = true
     var showNavigation = true
@@ -148,6 +149,8 @@ struct LegendConfiguration: Codable, Equatable {
             let defaults = try JSONSerialization.jsonObject(with: encoder.encode(Self())) as? [String: Any] ?? [:]
             record = defaults.merging(record) { _, old in old }
         }
+        // Earlier schema 2 exports omit the icon-only preference.
+        if record["overlayIconsOnly"] == nil { record["overlayIconsOnly"] = false }
         let config = try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: record))
         guard (0.25...3).contains(config.holdDelay), (0.65...1.25).contains(config.overlayScale),
               (0.55...1).contains(config.overlayOpacity), config.decorations.count <= KeyboardGeometry.allIDs.count,
