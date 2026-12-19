@@ -7,6 +7,11 @@ import IOKit.hid
     private let settings: LegendSettings
     private let overlay: OverlayController
     private var state = HyperState()
+    private var physicalModifiers = PhysicalModifierState()
+    private var layerHold = LayerHoldState()
+    private var holdGeneration = 0
+    private var frontmostBundleID: String?
+    private var frontmostPath: String?
     private var tap: CFMachPort?
     private var tapLocation: CGEventTapLocation = .cgSessionEventTap
     private var pressTime: TimeInterval = 0
@@ -42,6 +47,11 @@ import IOKit.hid
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.sessionDidBecomeActiveNotification) { $0.locked = false; $0.refresh() }
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.screensDidSleepNotification) { $0.displayAsleep = true; $0.refresh() }
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.screensDidWakeNotification) { $0.displayAsleep = false; $0.refresh() }
+        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didActivateApplicationNotification) {
+            $0.updateFrontmostApplication()
+            $0.updateLayer()
+        }
+        updateFrontmostApplication()
         healthTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
@@ -69,10 +79,17 @@ import IOKit.hid
             detach()
             refresh()
         }
-        if old.overlayEnabled != new.overlayEnabled || old.holdDelay != new.holdDelay {
-            holdTask?.cancel()
-            if !new.overlayEnabled { overlay.hide() }
-            else if state.held && !state.used && !state.shown { scheduleOverlay() }
+        if old.overlayEnabled != new.overlayEnabled ||
+            old.excludedApplications != new.excludedApplications ||
+            ModifierLayer.allCases.contains(where: {
+                old[$0].enabled != new[$0].enabled || old[$0].holdDelay != new[$0].holdDelay
+            }) {
+            // Re-evaluate the held chord without restarting an already visible panel.
+            if layerHold.visible == nil, !layerHold.blocked {
+                layerHold.reset()
+                cancelOverlayDelay()
+            }
+            updateLayer()
         }
     }
 
@@ -113,6 +130,10 @@ import IOKit.hid
         let status: String
         if !settings.config.enabled { status = "Hyperkey is off" }
         else if paused { status = "Temporarily paused" }
+        else if LegendSettings.isTestingBuild &&
+            !NSRunningApplication.runningApplications(withBundleIdentifier: "com.matthewjrallen.legend").isEmpty {
+            status = "Quit installed Legend before testing"
+        }
         else if asleep || locked || displayAsleep { status = "Session inactive" }
         else if !settings.accessibility || !settings.postEvents { status = "Accessibility permission required" }
         else if settings.config.trigger == .capsLock && !settings.inputMonitoring { status = "Input Monitoring required for Caps Lock" }
@@ -166,6 +187,7 @@ import IOKit.hid
         source = runLoopSource
         let flags = CGEventSource.flagsState(.hidSystemState)
         physical = flags.rawValue
+        physicalModifiers.reset(flags: flags.rawValue)
         overlay.labels.setShiftHeld(flags.contains(.maskShift))
         capsBaseline = physical & ModifierFlags.caps
         suppressUntilRelease = settings.config.trigger != .capsLock &&
@@ -199,23 +221,18 @@ import IOKit.hid
         suppressUntilRelease = settings.config.trigger != .capsLock &&
             CGEventSource.keyState(.hidSystemState, key: settings.config.trigger.code)
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        physicalModifiers.reset(flags: CGEventSource.flagsState(.hidSystemState).rawValue)
         overlay.labels.setShiftHeld(CGEventSource.flagsState(.hidSystemState).contains(.maskShift))
     }
 
     private func watchKeyboardDevices(_ context: UnsafeMutableRawPointer, readCapsInput: Bool) -> Bool {
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(0))
         IOHIDManagerSetDeviceMatching(manager, [kIOHIDDeviceUsagePageKey: 1, kIOHIDDeviceUsageKey: 6] as CFDictionary)
-        IOHIDManagerRegisterDeviceRemovalCallback(manager, { info, _, _, device in
+        IOHIDManagerRegisterDeviceRemovalCallback(manager, { info, _, _, _ in
             guard let info else { return }
             MainActor.assumeIsolated {
                 let service = Unmanaged<HyperService>.fromOpaque(info).takeUnretainedValue()
-                if service.readsCapsInput {
-                    if service.capsDevices.remove(ObjectIdentifier(device)) != nil && service.capsDevices.isEmpty {
-                        service.resetHold()
-                    }
-                } else if service.state.held {
-                    service.recoverTap()
-                }
+                service.recoverTap()
             }
         }, context)
 
@@ -261,13 +278,17 @@ import IOKit.hid
         if event.getIntegerValueField(.eventSourceUserData) == tag { return passed }
         let trigger = settings.config.trigger
         let keyboard = type == .flagsChanged || type == .keyDown || type == .keyUp
-        let key = keyboard ? UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode)) : 0
+        // Standard reference layers need only modifier transitions and the fact of a key-down.
+        // The existing Caps Lock remapper also needs to identify its own trigger events.
+        let key = (type == .flagsChanged || (keyboard && trigger == .capsLock))
+            ? UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode)) : 0
         let flags = event.flags.rawValue
         physical = flags
+        if type == .flagsChanged { physicalModifiers.changed(key: key, flags: flags) }
 
         // Only real Shift transitions reach this point. Our Hyperkey modifiers are tagged.
         if type == .flagsChanged && (key == 56 || key == 60) {
-            overlay.labels.setShiftHeld(event.flags.contains(.maskShift))
+            overlay.labels.setShiftHeld(physicalModifiers.flags & (1 << 17) != 0)
         }
 
         if trigger == .capsLock && keyboard && key == trigger.code { return nil }
@@ -280,17 +301,23 @@ import IOKit.hid
             else { down = flags & side.high != 0 && !triggerIsDown }
             triggerIsDown = down
             if suppressUntilRelease {
-                if !down { suppressUntilRelease = false }
+                if !down { suppressUntilRelease = false; updateLayer() }
                 return passed
             }
             if down { begin(proxy: proxy) } else { end(proxy: proxy) }
             return nil
         }
 
-        if state.held && type == .flagsChanged { otherModifierUsed = true }
+        if type == .flagsChanged { updateLayer() }
+        if type == .keyDown {
+            if state.held || physicalModifiers.layer(hyperHeld: false) != nil {
+                applyLayer(layerHold.shortcut())
+            }
+        }
         if state.held && (type == .keyDown || type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown) {
             let first = !state.used
-            apply(state.shortcut())
+            state.shortcut()
+            if type != .keyDown { applyLayer(layerHold.shortcut()) }
             if first && type == .keyDown {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !self.settings.tested else { return }
@@ -321,7 +348,8 @@ import IOKit.hid
             effective |= side.low | side.high
             post(side.key, down: true, modifier: true, flags: effective, proxy: proxy)
         }
-        apply(state.press())
+        state.press()
+        updateLayer()
     }
 
     private func end(proxy: CGEventTapProxy?) {
@@ -330,13 +358,13 @@ import IOKit.hid
         let elapsed = ProcessInfo.processInfo.systemUptime - pressTime
         let originalCaps = settings.config.trigger == .capsLock && settings.config.tapBehavior == .original
         let behavior = elapsed > 0.35 || otherModifierUsed || originalCaps ? .nothing : settings.config.tapBehavior
-        let effect = state.release(behavior)
-        apply(effect)
+        let tapBehavior = state.release(behavior)
+        updateLayer()
         let flags = base(physical)
-        if effect.tap == .escape {
+        if tapBehavior == .escape {
             post(53, down: true, modifier: false, flags: flags, proxy: proxy)
             post(53, down: false, modifier: false, flags: flags, proxy: proxy)
-        } else if effect.tap == .original,
+        } else if tapBehavior == .original,
                   let side = ModifierFlags.sides.first(where: { $0.key == settings.config.trigger.code }) {
             post(side.key, down: true, modifier: true, flags: flags | side.low | side.high, proxy: proxy)
             post(side.key, down: false, modifier: true, flags: flags, proxy: proxy)
@@ -359,10 +387,12 @@ import IOKit.hid
             let flags = CGEventSource.flagsState(.hidSystemState).rawValue
             // Preserve actual physical keys when relinquishing the trigger.
             releaseModifiers(flags, proxy: nil)
-            overlay.hide(immediate: true)
         }
         state.reset()
-        holdTask?.cancel()
+        physicalModifiers.reset()
+        layerHold.reset()
+        cancelOverlayDelay()
+        overlay.hide(immediate: true)
     }
 
     private func post(_ key: UInt16, down: Bool, modifier: Bool, flags: UInt64, proxy: CGEventTapProxy?) {
@@ -373,24 +403,50 @@ import IOKit.hid
         if let proxy { event.tapPostEvent(proxy) } else { event.post(tap: tapLocation) }
     }
 
-    private func apply(_ effect: HyperState.Effect) {
-        switch effect.overlay {
-        case .none: break
-        case .schedule: scheduleOverlay()
-        case .cancel:
-            holdTask?.cancel()
-            if !state.held { overlay.hide() }
-        }
+    private func updateFrontmostApplication() {
+        let app = NSWorkspace.shared.frontmostApplication
+        frontmostBundleID = app?.bundleIdentifier
+        frontmostPath = app?.bundleURL?.path
     }
 
-    private func scheduleOverlay() {
+    private func updateLayer() {
+        guard tap != nil else { return }
+        let layer = physicalModifiers.layer(hyperHeld: state.held)
+        let config = settings.config
+        let eligible = layer.map { config.overlayEnabled && config[$0].enabled } == true &&
+            !config.excludes(bundleID: frontmostBundleID, path: frontmostPath) &&
+            !IsSecureEventInputEnabled() && !suppressUntilRelease
+        applyLayer(layerHold.transition(to: layer, eligible: eligible))
+    }
+
+    private func cancelOverlayDelay() {
+        holdGeneration += 1
         holdTask?.cancel()
-        guard settings.config.overlayEnabled else { return }
-        let task = DispatchWorkItem { [weak self] in
-            guard let self, !IsSecureEventInputEnabled(), self.state.delayElapsed() else { return }
-            self.overlay.show()
+        holdTask = nil
+    }
+
+    private func applyLayer(_ effect: LayerHoldState.Effect) {
+        switch effect {
+        case .none: break
+        case .hide:
+            cancelOverlayDelay()
+            overlay.hideHeldPresentation()
+        case .show(let layer):
+            cancelOverlayDelay()
+            overlay.show(layer: layer)
+        case .schedule(let layer):
+            cancelOverlayDelay()
+            let generation = holdGeneration
+            let task = DispatchWorkItem { [weak self] in
+                guard let self, self.holdGeneration == generation,
+                      !IsSecureEventInputEnabled() else { return }
+                self.updateFrontmostApplication()
+                guard !self.settings.config.excludes(bundleID: self.frontmostBundleID, path: self.frontmostPath)
+                else { self.updateLayer(); return }
+                self.applyLayer(self.layerHold.delayElapsed(for: layer))
+            }
+            holdTask = task
+            DispatchQueue.main.asyncAfter(deadline: .now() + settings.config[layer].holdDelay, execute: task)
         }
-        holdTask = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + settings.config.holdDelay, execute: task)
     }
 }

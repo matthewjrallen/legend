@@ -78,7 +78,7 @@ import Sparkle
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
-            window.title = "Legend Settings"
+            window.title = LegendSettings.isTestingBuild ? "Legend Testing Settings" : "Legend Settings"
             window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
             window.minSize = NSSize(width: 735, height: 520)
@@ -104,7 +104,7 @@ import Sparkle
             icon?.size = NSSize(width: 19, height: 19)
             icon?.isTemplate = true
             item.button?.image = icon
-            item.button?.toolTip = "Legend"
+            item.button?.toolTip = LegendSettings.isTestingBuild ? "Legend Testing" : "Legend"
             let menu = NSMenu()
             menu.delegate = self
             item.menu = menu
@@ -178,12 +178,14 @@ import Sparkle
     }
 
     func refreshLogin() {
+        guard !LegendSettings.isTestingBuild else { return }
         let status = SMAppService.mainApp.status
         settings.loginEnabled = status == .enabled
         settings.loginNeedsApproval = status == .requiresApproval
     }
 
     func setLogin(_ enabled: Bool) {
+        guard !LegendSettings.isTestingBuild else { return }
         do {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }

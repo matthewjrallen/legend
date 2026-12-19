@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+- Added 15 standard modifier-combination reference layers alongside Hyperkey, each with its own keyboard decorations, enablement and hold delay.
+- Added a layer selector and instant in-place transitions between enabled overlays. Pressing a normal key dismisses the reference without affecting the shortcut.
+- Added foreground application exclusions for automatic overlays.
+- Auto-fill blank labels from application bundle display names without replacing custom labels.
+- Migrate existing keyboards, delays and visibility preferences to schema 3; standard layers start disabled.
+- Added a separate, updater-free testing bundle with isolated settings.
+
 ## 1.1.0
 
 - Enabled Sparkle updates with a dedicated EdDSA key and a GitHub Pages feed at legend.matthewallen.me.

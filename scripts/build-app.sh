@@ -6,11 +6,18 @@ source scripts/swift-environment.sh
 output=${LEGEND_OUTPUT_DIR:-dist}
 signing=${APPLE_SIGNING_IDENTITY:--}
 configuration=${LEGEND_CONFIGURATION:-release}
+testing=${LEGEND_TEST_BUILD:-0}
+app_name=Legend
+if [[ "$testing" == 1 ]]; then
+    # A distinct bundle and config directory, with no updater or login registration.
+    [[ ${LEGEND_WITH_SPARKLE:-0} != 1 ]]
+    app_name="Legend Testing"
+fi
 [[ "$configuration" == debug || "$configuration" == release ]]
 mkdir -p "$output"
 work=$(mktemp -d "$output/.legend-app.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-app="$work/Legend.app"
+app="$work/$app_name.app"
 contents="$app/Contents"
 mkdir -p "$contents"/{MacOS,Resources}
 build=(swift build --disable-sandbox --build-system "$swift_engine" -c "$configuration"
@@ -41,6 +48,13 @@ fi
 
 cp Resources/Info.plist "$contents/Info.plist"
 cp LICENSE "$contents/Resources/LICENSE.txt"
+if [[ "$testing" == 1 ]]; then
+    plutil -replace CFBundleIdentifier -string com.matthewjrallen.legend.testing "$contents/Info.plist"
+    plutil -replace CFBundleName -string "Legend Testing" "$contents/Info.plist"
+    plutil -insert CFBundleDisplayName -string "Legend Testing" "$contents/Info.plist"
+    plutil -insert LegendTestingBuild -bool true "$contents/Info.plist"
+    plutil -remove SUFeedURL "$contents/Info.plist"
+fi
 if [[ ${LEGEND_WITH_SPARKLE:-0} != 1 ]]; then
     plutil -remove SUPublicEDKey "$contents/Info.plist"
 elif [[ -n ${SPARKLE_PUBLIC_KEY:-} ]]; then
@@ -67,14 +81,14 @@ if [[ -n ${frameworks:-} ]]; then
 fi
 "${sign[@]}" "$app"
 codesign --verify --deep --strict "$app"
-if [[ -e "$output/Legend.app" ]]; then mv "$output/Legend.app" "$work/Previous.app"; fi
-if ! mv "$app" "$output/Legend.app"; then
-    if [[ -e "$work/Previous.app" ]]; then mv "$work/Previous.app" "$output/Legend.app"; fi
+if [[ -e "$output/$app_name.app" ]]; then mv "$output/$app_name.app" "$work/Previous.app"; fi
+if ! mv "$app" "$output/$app_name.app"; then
+    if [[ -e "$work/Previous.app" ]]; then mv "$work/Previous.app" "$output/$app_name.app"; fi
     exit 1
 fi
-lipo -archs "$output/Legend.app/Contents/MacOS/Legend"
+lipo -archs "$output/$app_name.app/Contents/MacOS/Legend"
 if [[ "$signing" == '-' ]]; then
-    echo "Built $output/Legend.app (ad hoc signed for local testing)."
+    echo "Built $output/$app_name.app (ad hoc signed for local testing)."
 else
-    echo "Built $output/Legend.app with Developer ID."
+    echo "Built $output/$app_name.app with Developer ID."
 fi

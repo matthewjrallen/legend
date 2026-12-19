@@ -62,9 +62,9 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $nav.onboarding) { onboarding }
         .sheet(isPresented: $nav.symbolPicker) { symbolPicker }
-        .alert("Reset all key decorations?", isPresented: $nav.reset) {
-            Button("Reset Keyboard", role: .destructive) {
-                settings.config.decorations.removeAll()
+        .alert("Reset decorations in this layer?", isPresented: $nav.reset) {
+            Button("Reset Layer", role: .destructive) {
+                settings.config[settings.selectedLayer].decorations.removeAll()
                 nav.copied = nil
             }
             Button("Cancel", role: .cancel) {}
@@ -108,7 +108,7 @@ struct SettingsView: View {
     }
 
     private var previewButton: some View {
-        Button { controller.preview() } label: { Label("Preview Overlay", systemImage: "rectangle.inset.filled") }
+        Button { controller.overlay.show(layer: settings.selectedLayer, preview: true) } label: { Label("Preview Overlay", systemImage: "rectangle.inset.filled") }
     }
 
     @ViewBuilder private var detail: some View {
@@ -127,6 +127,7 @@ struct SettingsView: View {
             Section("Startup") {
                 Toggle("Enable Legend", isOn: $settings.config.enabled)
                 Toggle("Launch at login", isOn: Binding(get: { settings.loginEnabled }, set: controller.setLogin))
+                    .disabled(LegendSettings.isTestingBuild)
                 if settings.loginNeedsApproval { Button("Open Login Items Settings", action: SMAppService.openSystemSettingsLoginItems) }
             }
             Section("Visibility") {
@@ -137,7 +138,7 @@ struct SettingsView: View {
             }
             Section("Keyboard overlay") {
                 Toggle("Show larger icons in the overlay", isOn: $settings.config.overlayIconsOnly)
-                Text("Key legends stay visible. Hold Shift to reveal action labels.")
+                Text("Hyperkey: hold Shift to reveal action labels. Standard layers always show labels and icons together.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -207,13 +208,31 @@ struct SettingsView: View {
                     }
                     .fixedSize()
                     Spacer()
-                    Button("Reset Keyboard…") { nav.reset = true }.disabled(settings.config.decorations.isEmpty)
+                    Button("Reset Layer…") { nav.reset = true }.disabled(settings.config[settings.selectedLayer].decorations.isEmpty)
                 }
+                HStack(spacing: 12) {
+                    Picker("Layer", selection: $settings.selectedLayer) {
+                        ForEach(ModifierLayer.editorOrder) { layer in
+                            Text(layer.title).accessibilityLabel(layer.accessibleName).tag(layer)
+                        }
+                    }
+                    .fixedSize()
+                    Toggle("Enabled", isOn: $settings.config[settings.selectedLayer].enabled)
+                        .toggleStyle(.switch)
+                    Spacer()
+                    Text("Delay").foregroundStyle(.secondary)
+                    Slider(value: $settings.config[settings.selectedLayer].holdDelay, in: 0.25...3, step: 0.05) {
+                        Text("Layer activation delay")
+                    }.labelsHidden().frame(width: 100)
+                    Text(settings.config[settings.selectedLayer].holdDelay.formatted(.number.precision(.fractionLength(2))) + " s")
+                        .monospacedDigit().foregroundStyle(.secondary)
+                }
+                .onChange(of: settings.selectedLayer) { _, _ in settings.selectedKey = nil }
                 let unit = min(56, KeyboardView.unit(fitting: proxy.size.width - 76,
                                                      config: settings.config, showsNavigation: true))
                 ScrollView {
                     VStack(alignment: .leading, spacing: 15) {
-                        KeyboardView(config: settings.config, selected: settings.selectedKey, unit: unit) {
+                        KeyboardView(config: settings.config, layer: settings.selectedLayer, selected: settings.selectedKey, unit: unit) {
                             settings.selectedKey = $0.id
                         }
                         .padding(12)
@@ -221,7 +240,7 @@ struct SettingsView: View {
                         .frame(maxWidth: .infinity)
 
                         DisclosureGroup("Extended keys", isExpanded: $nav.extended) {
-                            KeyboardView(config: settings.config, selected: settings.selectedKey, unit: unit,
+                            KeyboardView(config: settings.config, layer: settings.selectedLayer, selected: settings.selectedKey, unit: unit,
                                          onlyExtended: true) { settings.selectedKey = $0.id }
                                 .padding(12)
                                 .modifier(KeyboardDeck())
@@ -255,26 +274,26 @@ struct SettingsView: View {
 
     private func binding<Value>(_ id: String, _ path: WritableKeyPath<KeyDecoration, Value>) -> Binding<Value> {
         Binding {
-            (settings.config.decorations[id] ?? KeyDecoration())[keyPath: path]
+            (settings.config[settings.selectedLayer].decorations[id] ?? KeyDecoration())[keyPath: path]
         } set: { value in
-            var item = settings.config.decorations[id] ?? KeyDecoration()
+            var item = settings.config[settings.selectedLayer].decorations[id] ?? KeyDecoration()
             item[keyPath: path] = value
-            if item.isEmpty { settings.config.decorations.removeValue(forKey: id) }
-            else { settings.config.decorations[id] = item }
+            if item.isEmpty { settings.config[settings.selectedLayer].decorations.removeValue(forKey: id) }
+            else { settings.config[settings.selectedLayer].decorations[id] = item }
         }
     }
 
     private func inspector(_ key: LegendKey) -> some View {
-        let item = settings.config.decorations[key.id] ?? KeyDecoration()
+        let item = settings.config[settings.selectedLayer].decorations[key.id] ?? KeyDecoration()
         return VStack(alignment: .leading, spacing: 13) {
             HStack {
                 Label(key.name, systemImage: "keyboard").font(.headline)
                 Spacer()
                 Button("Copy Decoration") { nav.copied = item }.disabled(item.isEmpty)
                 Button("Paste Decoration") {
-                    if let copied = nav.copied { settings.config.decorations[key.id] = copied }
+                    if let copied = nav.copied { settings.config[settings.selectedLayer].decorations[key.id] = copied }
                 }.disabled(nav.copied == nil)
-                Button("Clear", role: .destructive) { settings.config.decorations.removeValue(forKey: key.id) }
+                Button("Clear", role: .destructive) { settings.config[settings.selectedLayer].decorations.removeValue(forKey: key.id) }
                     .disabled(item.isEmpty)
             }
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
@@ -341,7 +360,9 @@ struct SettingsView: View {
         panel.allowedContentTypes = [.applicationBundle]
         panel.treatsFilePackagesAsDirectories = false
         guard panel.runModal() == .OK, let url = panel.url, let app = IconLibrary.app(at: url) else { return }
-        binding(id, \.app).wrappedValue = app
+        var item = settings.config[settings.selectedLayer].decorations[id] ?? KeyDecoration()
+        item.selectApplication(app)
+        settings.config[settings.selectedLayer].decorations[id] = item
     }
 
     private func chooseImage(_ id: String) {
@@ -442,25 +463,54 @@ struct SettingsView: View {
         Form {
             Section("Overlay") {
                 Toggle("Show visual overlay", isOn: $settings.config.overlayEnabled)
-                LabeledContent("Hold delay") {
-                    Slider(value: $settings.config.holdDelay, in: 0.25...3, step: 0.05) { Text("Hold delay") }
-                        .labelsHidden().frame(width: 160)
-                    Text(settings.config.holdDelay.formatted(.number.precision(.fractionLength(2))) + " s")
-                        .monospacedDigit().foregroundStyle(.secondary)
-                }
+                Text("Configure activation delays and enable individual layers in Keyboard.")
+                    .font(.callout).foregroundStyle(.secondary)
                 slider("Key height", $settings.config.overlayScale, range: 0.65...1.25)
                 slider("Opacity", $settings.config.overlayOpacity, range: 0.55...1)
                 Picker("Display", selection: $settings.config.display) {
                     ForEach(OverlayDisplay.allCases) { Text($0.title).tag($0) }
                 }
             }
+            Section("Excluded applications") {
+                ForEach(settings.config.excludedApplications.indices, id: \.self) { index in
+                    let app = settings.config.excludedApplications[index]
+                    HStack {
+                        Label {
+                            Text(app.name)
+                        } icon: {
+                            if let icon = IconLibrary.appIcon(app) {
+                                Image(nsImage: icon).resizable().frame(width: 22, height: 22)
+                            } else { Image(systemName: "app") }
+                        }
+                        Spacer()
+                        Button(role: .destructive) {
+                            settings.config.excludedApplications.remove(at: index)
+                        } label: { Image(systemName: "minus.circle") }
+                        .help("Remove exclusion for \(app.name)")
+                        .buttonStyle(.borderless)
+                    }
+                }
+                Button("Add Application…") { chooseExcludedApplication() }
+                    .disabled(settings.config.excludedApplications.count >= 256)
+                Text("Legend will not show an overlay when these apps are in front. Hyperkey remapping and other shortcuts continue working.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             Section("Keyboard sections") {
                 Toggle("Show unconfigured key labels", isOn: $settings.config.showEmptyLabels)
-                    .disabled(settings.config.overlayIconsOnly)
                 Toggle("Show function row", isOn: $settings.config.showFunctionRow)
                 Toggle("Show navigation and arrow keys", isOn: $settings.config.showNavigation)
             }
         }.formStyle(.grouped)
+    }
+
+    private func chooseExcludedApplication() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.treatsFilePackagesAsDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url, let app = IconLibrary.app(at: url),
+              !settings.config.excludes(bundleID: app.bundleID, path: app.path) else { return }
+        settings.config.excludedApplications.append(app)
     }
 
     private func slider(_ title: String, _ value: Binding<Double>, range: ClosedRange<Double>) -> some View {
@@ -480,7 +530,7 @@ struct SettingsView: View {
             Section("Diagnostics") {
                 LabeledContent("Remapping", value: settings.status)
                 LabeledContent("macOS", value: ProcessInfo.processInfo.operatingSystemVersionString)
-                LabeledContent("Decorated keys", value: settings.config.decorations.count.formatted())
+                LabeledContent("Decorated keys", value: settings.config.layers.values.reduce(0) { $0 + $1.decorations.count }.formatted())
                 permissions
                 Text("Secure Input can pause remapping. If the trigger stops working, close any secure entry field, refresh the status, and check for another remapper using the same key.")
                     .foregroundStyle(.secondary)
@@ -508,6 +558,11 @@ struct SettingsView: View {
                     Text("Pre-release").tag(true)
                 }
                 Button("Check for Updates…", action: controller.checkForUpdates)
+                    .disabled(LegendSettings.isTestingBuild)
+                if LegendSettings.isTestingBuild {
+                    Text("Testing build — separate settings and no automatic updates.")
+                        .foregroundStyle(.secondary)
+                }
             }
             Section("Project") {
                 Link("GitHub Repository", destination: URL(string: "https://github.com/matthewjrallen/legend")!)
@@ -536,6 +591,7 @@ struct SettingsView: View {
                 }
                 previewButton
                 Toggle("Launch at login", isOn: Binding(get: { settings.loginEnabled }, set: controller.setLogin))
+                    .disabled(LegendSettings.isTestingBuild)
             }
             Text("You can reopen Legend from Spotlight, Alfred, or Applications after hiding both icons.")
                 .font(.callout).foregroundStyle(.secondary)

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct KeyboardView: View {
     let config: LegendConfiguration
+    var layer: ModifierLayer = .hyperkey
     var selected: String?
     var unit: CGFloat = 44
     var keyHeight: CGFloat? = nil
@@ -66,7 +67,7 @@ struct KeyboardView: View {
                         }
                     }
                     if overlay {
-                        ForEach(Array(KeyboardGeometry.overlayExtras(config).enumerated()), id: \.offset) { _, keys in
+                        ForEach(Array(KeyboardGeometry.overlayExtras(config, layer: layer).enumerated()), id: \.offset) { _, keys in
                             row(keys, height: height * 0.82)
                         }
                     }
@@ -142,19 +143,19 @@ struct KeyboardView: View {
             Button { select(key) } label: { cap(key, width: width, height: height, lowerWidth: lowerWidth) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(key.name)
-                .accessibilityValue(config.decorations[key.id]?.label ?? "")
+                .accessibilityValue(config[layer].decorations[key.id]?.label ?? "")
                 .accessibilityAddTraits(selected == key.id ? .isSelected : [])
                 .help(key.name)
         } else {
             cap(key, width: width, height: height, lowerWidth: lowerWidth)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(key.name)
-                .accessibilityValue(config.decorations[key.id]?.label ?? "")
+                .accessibilityValue(config[layer].decorations[key.id]?.label ?? "")
         }
     }
 
     private func cap(_ key: LegendKey, width: CGFloat, height: CGFloat, lowerWidth: CGFloat?) -> some View {
-        let item = config.decorations[key.id] ?? KeyDecoration()
+        let item = config[layer].decorations[key.id] ?? KeyDecoration()
         let assigned = !item.isEmpty
         let active = selected == key.id
         let dark = colorScheme == .dark
@@ -170,7 +171,7 @@ struct KeyboardView: View {
         let bevel = min(2.5, size * 0.065)
 
         return ZStack(alignment: .topLeading) {
-            if overlay && config.overlayIconsOnly {
+            if overlay && config.overlayIconsOnly && layer == .hyperkey {
                 iconFirstContent(key, item: item, size: size, width: width)
             } else {
                 if assigned {
@@ -316,6 +317,7 @@ struct OverlaySurface: View {
     let width: CGFloat
     let unit: CGFloat
     let keyHeight: CGFloat
+    var layer: ModifierLayer = .hyperkey
     @ObservedObject var labels: OverlayLabelState
     static let horizontalInset: CGFloat = 27
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 24, style: .continuous) }
@@ -326,13 +328,13 @@ struct OverlaySurface: View {
                 Image(systemName: "command").font(.system(size: 12, weight: .semibold))
                 Text("Legend").font(.system(size: 13, weight: .semibold))
                 Spacer(minLength: 10)
-                Text(config.includeShift ? "⌃⌥⇧⌘" : "⌃⌥⌘")
+                Text(layer == .hyperkey ? "Hyperkey  " + (config.includeShift ? "⌃⌥⇧⌘" : "⌃⌥⌘") : layer.title)
                     .font(.system(size: 14, weight: .semibold, design: .monospaced))
                     .tracking(3)
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 2)
-            KeyboardView(config: config, unit: unit, keyHeight: keyHeight, overlay: true,
+            KeyboardView(config: config, layer: layer, unit: unit, keyHeight: keyHeight, overlay: true,
                          revealLabels: config.overlayIconsOnly && labels.shiftHeld)
                 .padding(13)
                 .modifier(KeyboardDeck())

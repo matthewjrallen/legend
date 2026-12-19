@@ -46,10 +46,10 @@ enum KeyboardGeometry {
         ]
     }
 
-    static func overlayExtras(_ config: LegendConfiguration) -> [[LegendKey]] {
+    static func overlayExtras(_ config: LegendConfiguration, layer: ModifierLayer = .hyperkey) -> [[LegendKey]] {
         let candidates = (config.showFunctionRow ? extendedFunctions : []) +
             (config.showNavigation ? keypad.flatMap { $0 } : [])
-        let decorated = candidates.filter { config.decorations[$0.id]?.isEmpty == false }
+        let decorated = candidates.filter { config[layer].decorations[$0.id]?.isEmpty == false }
         return stride(from: 0, to: decorated.count, by: 12).map { start in
             Array(decorated[start..<min(start + 12, decorated.count)])
         }
