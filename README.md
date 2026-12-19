@@ -10,7 +10,7 @@
   <p>macOS 14+ · Apple Silicon and Intel</p>
 </div>
 
-Legend maps a physical modifier to **Hyperkey**. Hold it to see a keyboard you can decorate with the shortcuts you already use in Alfred, Shotbolt, Antinote, or macOS. Your existing apps continue to handle their shortcuts.
+Legend maps a physical modifier to **Hyperkey**. Hold it (or an enabled standard modifier combination) to see a keyboard you can decorate with the shortcuts you already use in Alfred, Shotbolt, Antinote, or macOS. Your existing apps continue to handle their shortcuts. The selected remapping trigger remains dedicated to Hyperkey; use the other side of that modifier for normal shortcuts.
 
 <p align="center">
   <img src="docs/assets/keyboard-preview.png" alt="Legend keyboard in larger icon mode, with the Shift-revealed action labels shown underneath." width="880">
@@ -21,14 +21,14 @@ Legend maps a physical modifier to **Hyperkey**. Hold it to see a keyboard you c
 1. Download the DMG from [GitHub Releases](https://github.com/matthewjrallen/legend/releases/latest) and drag Legend into Applications. See the release notes for the build’s signing status.
 2. Open Legend and grant **Accessibility** permission. The Caps Lock trigger also needs **Input Monitoring**.
 3. Press **Right Option** with a shortcut you already use. By default, Legend sends **⌃⌥⇧⌘**. You can change the trigger or omit Shift in **Settings → Hyperkey**.
-4. Hold the trigger for a second to open the overlay. In **Settings → Keyboard**, select UK ISO or US ANSI and click a key to decorate it.
+4. Hold the trigger for a second to open the overlay. In **Settings → Keyboard**, select UK ISO or US ANSI and choose the Hyperkey or standard modifier layer, then click a key to decorate it. Standard layers are disabled initially; enable the ones you want.
 
 ## Make it yours
 
 | Feature | What you can do |
 | --- | --- |
-| Keyboard editor | Add labels, app icons, SF Symbols, badges, or custom images. |
-| Overlay | Choose the display, delay, key height, and visible sections. Enable larger icons in General and hold Shift to reveal action labels. |
+| Keyboard editor | Configure each of 16 independent layers. Choose app icons to auto-fill blank labels, or use SF Symbols, badges and custom images. |
+| Overlay | Choose the display, per-layer delay, key height, visible sections and excluded apps. In larger icon mode, hold physical Shift to reveal Hyperkey labels; standard layers show icons and labels together. |
 | Background operation | Turn off both the Dock and menu bar icons. Open Legend from Spotlight, Alfred, or Applications to get back to Settings. |
 | Portability | Import or export your keyboard and settings, including custom images. |
 
@@ -48,4 +48,4 @@ scripts/build-app.sh
 scripts/package-dmg.sh
 ```
 
-The universal app and DMG are written to `dist/`. Set `LEGEND_WITH_SPARKLE=1` to embed Sparkle. See the [release guide](docs/RELEASING.md), [manual test checklist](docs/TESTING.md), and [changelog](CHANGELOG.md).
+The universal app and DMG are written to `dist/`. Set `LEGEND_WITH_SPARKLE=1` to embed Sparkle. For an isolated app that does not overwrite installed Legend, use `LEGEND_TEST_BUILD=1 LEGEND_NATIVE_ONLY=1 scripts/build-app.sh`. Quit the installed app before testing and grant the test bundle its own permissions. See the [release guide](docs/RELEASING.md), [manual test checklist](docs/TESTING.md), and [changelog](CHANGELOG.md).
