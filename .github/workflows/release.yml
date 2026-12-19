@@ -10,6 +10,10 @@ on:
         description: Publish to the pre-release channel
         type: boolean
         default: true
+      refresh_notes:
+        description: Refresh the live release notes without publishing a new build
+        type: boolean
+        default: false
 concurrency:
   group: legend-release
   cancel-in-progress: false
@@ -22,6 +26,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: macos-26
     environment: release
+    outputs:
+      appcast_hash: ${{ steps.appcast_hash.outputs.sha256 }}
     env:
       GH_TOKEN: ${{ github.token }}
       LEGEND_WITH_SPARKLE: '1'
@@ -39,21 +45,19 @@ jobs:
           [[ "$public_key" =~ ^[A-Za-z0-9+/]{43}=$ ]]
       - run: scripts/test.sh
       - name: Build and package
+        if: ${{ !inputs.refresh_notes }}
         run: |
           set -euo pipefail
           scripts/build-app.sh
           ditto -c -k --keepParent dist/Legend.app "dist/Legend-$RELEASE_VERSION.zip"
           scripts/package-dmg.sh
-      - name: Sign update and prepare appcast
-        env:
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+      - name: Prepare Pages and fetch the live appcast
         run: |
           set -euo pipefail
           mkdir -p dist/pages
           cp site/index.html dist/pages/
           cp docs/assets/legend.png dist/pages/
           touch dist/pages/.nojekyll
-          archive="dist/Legend-$RELEASE_VERSION.zip"
           feed_status=$(curl --silent --show-error --location --proto-redir =https --retry 2 \
               --output dist/pages/appcast.xml --write-out '%{http_code}' \
               "https://legend.matthewallen.me/appcast.xml")
@@ -66,6 +70,16 @@ jobs:
               rm -f dist/pages/appcast.xml ;;
             *) echo "Unexpected appcast HTTP status $feed_status" >&2; exit 1 ;;
           esac
+      - name: Refresh published notes
+        if: inputs.refresh_notes
+        run: python3 scripts/append-appcast.py --feed dist/pages/appcast.xml --notes-directory docs/releases --refresh-notes
+      - name: Sign update and prepare appcast
+        if: ${{ !inputs.refresh_notes }}
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          archive="dist/Legend-$RELEASE_VERSION.zip"
           sparkle=$(scripts/sparkle.sh)
           test -n "$SPARKLE_PRIVATE_KEY"
           signature=$(printf '%s' "$SPARKLE_PRIVATE_KEY" | "$sparkle/bin/sign_update" --ed-key-file - -p "$archive")
@@ -74,14 +88,18 @@ jobs:
           extra=()
           if [[ "$PRERELEASE" == true ]]; then extra+=(--prerelease); fi
           python3 scripts/append-appcast.py --feed dist/pages/appcast.xml --archive "$archive" \
-            --signature "$signature" --version "$RELEASE_VERSION" \
+            --notes-directory docs/releases --signature "$signature" --version "$RELEASE_VERSION" \
             --build "$(plutil -extract CFBundleVersion raw Resources/Info.plist)" \
             --minimum "$(plutil -extract LSMinimumSystemVersion raw Resources/Info.plist)" \
             --repo "$GITHUB_REPOSITORY" --tag "v$RELEASE_VERSION" ${extra[@]+"${extra[@]}"}
+      - name: Record expected appcast hash
+        id: appcast_hash
+        run: echo "sha256=$(shasum -a 256 dist/pages/appcast.xml | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/pages
       - name: Publish GitHub release
+        if: ${{ !inputs.refresh_notes }}
         run: |
           set -euo pipefail
           (cd dist && shasum -a 256 "Legend-$RELEASE_VERSION.dmg" "Legend-$RELEASE_VERSION.zip" > SHA256SUMS.txt)
@@ -101,11 +119,9 @@ jobs:
         uses: actions/deploy-pages@v4
       - name: Verify the deployed appcast
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_VERSION: ${{ inputs.version }}
+          EXPECTED_HASH: ${{ needs.package.outputs.appcast_hash }}
         run: |
           set -euo pipefail
-          gh release download "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --pattern appcast.xml
           curl --fail --silent --show-error --location --proto-redir =https --retry 5 --retry-all-errors \
             https://legend.matthewallen.me/appcast.xml --output deployed.xml
-          cmp appcast.xml deployed.xml
+          echo "$EXPECTED_HASH  deployed.xml" | sha256sum --check
