@@ -91,6 +91,49 @@ struct KeyDecoration: Codable, Equatable {
     var isEmpty: Bool { label.isEmpty && kind == .none }
 }
 
+enum ModifierLayer: Int, CaseIterable, Codable, Identifiable {
+    case command = 1, option, optionCommand, control, controlCommand, controlOption, controlOptionCommand
+    case shift, shiftCommand, optionShift, optionShiftCommand, controlShift, controlShiftCommand
+    case controlOptionShift, controlOptionShiftCommand, hyperkey
+
+    var id: Self { self }
+    var storageKey: String { self == .hyperkey ? "hyperkey" : String(rawValue) }
+    var title: String {
+        if self == .hyperkey { return "Hyperkey" }
+        return [(4, "⌃"), (2, "⌥"), (8, "⇧"), (1, "⌘")]
+            .filter { rawValue & $0.0 != 0 }.map(\.1).joined()
+    }
+    var accessibleName: String {
+        if self == .hyperkey { return "Hyperkey" }
+        return [(4, "Control"), (2, "Option"), (8, "Shift"), (1, "Command")]
+            .filter { rawValue & $0.0 != 0 }.map(\.1).joined(separator: " + ")
+    }
+    static let editorOrder: [Self] = [.hyperkey] + allCases.filter { $0 != .hyperkey }.sorted {
+        ($0.rawValue.nonzeroBitCount, $0.rawValue) < ($1.rawValue.nonzeroBitCount, $1.rawValue)
+    }
+
+    static func physical(flags: UInt64) -> Self? {
+        let bits = [(1 << 20, 1), (1 << 19, 2), (1 << 18, 4), (1 << 17, 8)]
+            .reduce(0) { $0 | (flags & UInt64($1.0) != 0 ? $1.1 : 0) }
+        return Self(rawValue: bits)
+    }
+}
+
+struct ShortcutLayer: Codable, Equatable {
+    var enabled = false
+    var holdDelay = 1.0
+    var decorations: [String: KeyDecoration] = [:]
+}
+
+extension KeyDecoration {
+    mutating func selectApplication(_ app: AppReference) {
+        self.app = app
+        if label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            label = String(app.name.prefix(64))
+        }
+    }
+}
+
 enum OverlayDisplay: String, CaseIterable, Codable, Identifiable {
     case pointer, main, active
     var id: Self { self }
@@ -104,15 +147,35 @@ enum OverlayDisplay: String, CaseIterable, Codable, Identifiable {
 }
 
 struct LegendConfiguration: Codable, Equatable {
-    var version = 2
+    var version = 3
     var enabled = true
     var trigger: TriggerKey = .rightOption
     var includeShift = true
     var tapBehavior: TapBehavior = .nothing
     var overlayEnabled = true
-    var holdDelay = 1.0
     var layout: KeyboardLayout = .usANSI
-    var decorations: [String: KeyDecoration] = [:]
+    var layers: [String: ShortcutLayer] = Dictionary(uniqueKeysWithValues: ModifierLayer.allCases.map {
+        ($0.storageKey, ShortcutLayer(enabled: $0 == .hyperkey))
+    })
+    var excludedApplications: [AppReference] = []
+    subscript(layer: ModifierLayer) -> ShortcutLayer {
+        get { layers[layer.storageKey] ?? ShortcutLayer(enabled: layer == .hyperkey) }
+        set { layers[layer.storageKey] = newValue }
+    }
+    var decorations: [String: KeyDecoration] {
+        get { self[.hyperkey].decorations }
+        set { self[.hyperkey].decorations = newValue }
+    }
+    var holdDelay: Double {
+        get { self[.hyperkey].holdDelay }
+        set { self[.hyperkey].holdDelay = newValue }
+    }
+    func excludes(bundleID: String?, path: String?) -> Bool {
+        excludedApplications.contains { app in
+            if let id = app.bundleID { return id == bundleID }
+            return app.path == path
+        }
+    }
     var menuBar = true
     var dock = true
     var overlayIconsOnly = false
@@ -132,7 +195,7 @@ struct LegendConfiguration: Codable, Equatable {
     static func decode(_ data: Data) throws -> Self {
         guard data.count <= maxFileSize,
               var record = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let version = record["version"] as? Int, (1...2).contains(version)
+              let version = record["version"] as? Int, (1...3).contains(version)
         else { throw ConfigurationError.unsupported }
         if version == 1 {
             let previous = record["decorations"] as? [String: [String: String]] ?? [:]
@@ -146,30 +209,47 @@ struct LegendConfiguration: Codable, Equatable {
             let encoder = JSONEncoder()
             record["decorations"] = try JSONSerialization.jsonObject(with: encoder.encode(migrated))
             record["version"] = 2
-            let defaults = try JSONSerialization.jsonObject(with: encoder.encode(Self())) as? [String: Any] ?? [:]
+        }
+        if version < 3 {
+            let defaults = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Self())) as? [String: Any] ?? [:]
+            var layers = defaults["layers"] as? [String: Any] ?? [:]
+            layers[ModifierLayer.hyperkey.storageKey] = [
+                "enabled": true, "holdDelay": record.removeValue(forKey: "holdDelay") ?? 1.0,
+                "decorations": record.removeValue(forKey: "decorations") ?? [:]
+            ]
+            record["layers"] = layers
+            record["version"] = 3
             record = defaults.merging(record) { _, old in old }
         }
-        // Earlier schema 2 exports omit the icon-only preference.
-        if record["overlayIconsOnly"] == nil { record["overlayIconsOnly"] = false }
         let config = try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: record))
-        guard (0.25...3).contains(config.holdDelay), (0.65...1.25).contains(config.overlayScale),
-              (0.55...1).contains(config.overlayOpacity), config.decorations.count <= KeyboardGeometry.allIDs.count,
+        guard (0.65...1.25).contains(config.overlayScale),
+              (0.55...1).contains(config.overlayOpacity),
+              Set(config.layers.keys) == Set(ModifierLayer.allCases.map(\.storageKey)),
+              config.excludedApplications.count <= 256,
+              config.excludedApplications.allSatisfy(validApp),
               config.recentSymbols.count <= 30, config.favoriteSymbols.count <= 256,
               (config.recentSymbols + config.favoriteSymbols).allSatisfy({ $0.count <= 120 })
         else { throw ConfigurationError.invalid }
-        for (id, item) in config.decorations {
-            guard KeyboardGeometry.allIDs.contains(id), item.label.count <= 64,
-                  item.symbol.count <= 120, item.badge.count <= 120, item.tint.count <= 8,
-                  (item.app?.name.count ?? 0) <= 256, (item.app?.path.count ?? 0) <= 4096,
-                  (item.app?.bundleID?.count ?? 0) <= 256
+        for layer in config.layers.values {
+            guard (0.25...3).contains(layer.holdDelay), layer.decorations.count <= KeyboardGeometry.allIDs.count
             else { throw ConfigurationError.invalid }
-            if let image = item.image {
-                guard image.count <= maxImageSize, IconLibrary.isManagedImage(image) else {
-                    throw ConfigurationError.invalid
+            for (id, item) in layer.decorations {
+                guard KeyboardGeometry.allIDs.contains(id), item.label.count <= 64,
+                      item.symbol.count <= 120, item.badge.count <= 120, item.tint.count <= 8,
+                      item.app.map(validApp) ?? true
+                else { throw ConfigurationError.invalid }
+                if let image = item.image {
+                    guard image.count <= maxImageSize, IconLibrary.isManagedImage(image) else {
+                        throw ConfigurationError.invalid
+                    }
                 }
             }
         }
         return config
+    }
+
+    private static func validApp(_ app: AppReference) -> Bool {
+        app.name.count <= 256 && app.path.count <= 4096 && (app.bundleID?.count ?? 0) <= 256
     }
 }
 
@@ -189,6 +269,7 @@ enum ConfigurationError: LocalizedError {
         didSet { scheduleSave(); onChange?(oldValue, config) }
     }
     @Published var selectedKey: String?
+    @Published var selectedLayer: ModifierLayer = .hyperkey
     @Published var status = "Starting…"
     @Published var accessibility = false
     @Published var inputMonitoring = false
@@ -203,12 +284,15 @@ enum ConfigurationError: LocalizedError {
     private var preserveUnreadable = false
     private let defaults = UserDefaults.standard
 
+    static var isTestingBuild: Bool { Bundle.main.object(forInfoDictionaryKey: "LegendTestingBuild") as? Bool == true }
+
     var needsOnboarding: Bool { !defaults.bool(forKey: "finishedOnboarding") }
     func finishOnboarding() { defaults.set(true, forKey: "finishedOnboarding") }
 
     init() {
-        url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Legend/config.json")
+        let testBuild = Self.isTestingBuild
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        url = support.appendingPathComponent(testBuild ? "Legend Testing/config.json" : "Legend/config.json")
         var initial = LegendConfiguration()
         initial.layout = .detected()
         if FileManager.default.fileExists(atPath: url.path) {
@@ -217,6 +301,10 @@ enum ConfigurationError: LocalizedError {
                 preserveUnreadable = true
                 issue = error.localizedDescription + " The original settings file has been preserved."
             }
+        }
+        // A separate testing bundle reads a snapshot of the installed app's settings only once.
+        else if testBuild, let original = try? Self.read(support.appendingPathComponent("Legend/config.json")) {
+            initial = original
         }
         config = initial
     }
