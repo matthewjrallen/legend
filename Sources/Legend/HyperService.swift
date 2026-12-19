@@ -49,6 +49,7 @@ import IOKit.hid
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.screensDidWakeNotification) { $0.displayAsleep = false; $0.refresh() }
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didActivateApplicationNotification) {
             $0.updateFrontmostApplication()
+            if $0.layerHold.visible == nil { $0.applyLayer($0.layerHold.interrupt()) }
             $0.updateLayer()
         }
         updateFrontmostApplication()
@@ -84,11 +85,7 @@ import IOKit.hid
             ModifierLayer.allCases.contains(where: {
                 old[$0].enabled != new[$0].enabled || old[$0].holdDelay != new[$0].holdDelay
             }) {
-            // Re-evaluate the held chord without restarting an already visible panel.
-            if layerHold.visible == nil, !layerHold.blocked {
-                layerHold.reset()
-                cancelOverlayDelay()
-            }
+            if layerHold.visible == nil { applyLayer(layerHold.interrupt()) }
             updateLayer()
         }
     }
@@ -188,6 +185,7 @@ import IOKit.hid
         let flags = CGEventSource.flagsState(.hidSystemState)
         physical = flags.rawValue
         physicalModifiers.reset(flags: flags.rawValue)
+        layerHold.reset(heldLayer: physicalModifiers.layer(hyperHeld: false))
         overlay.labels.setShiftHeld(flags.contains(.maskShift))
         capsBaseline = physical & ModifierFlags.caps
         suppressUntilRelease = settings.config.trigger != .capsLock &&
@@ -222,6 +220,7 @@ import IOKit.hid
             CGEventSource.keyState(.hidSystemState, key: settings.config.trigger.code)
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
         physicalModifiers.reset(flags: CGEventSource.flagsState(.hidSystemState).rawValue)
+        layerHold.reset(heldLayer: physicalModifiers.layer(hyperHeld: false))
         overlay.labels.setShiftHeld(CGEventSource.flagsState(.hidSystemState).contains(.maskShift))
     }
 
@@ -309,15 +308,17 @@ import IOKit.hid
         }
 
         if type == .flagsChanged { updateLayer() }
-        if type == .keyDown {
-            if state.held || physicalModifiers.layer(hyperHeld: false) != nil {
-                applyLayer(layerHold.shortcut())
-            }
+        let mouseDown = type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown
+        switch type {
+        case .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown,
+             .leftMouseUp, .rightMouseUp, .otherMouseUp, .scrollWheel,
+             .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            applyLayer(layerHold.interrupt())
+        default: break
         }
-        if state.held && (type == .keyDown || type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown) {
+        if state.held && (type == .keyDown || mouseDown) {
             let first = !state.used
             state.shortcut()
-            if type != .keyDown { applyLayer(layerHold.shortcut()) }
             if first && type == .keyDown {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !self.settings.tested else { return }
@@ -413,10 +414,14 @@ import IOKit.hid
         guard tap != nil else { return }
         let layer = physicalModifiers.layer(hyperHeld: state.held)
         let config = settings.config
-        let eligible = layer.map { config.overlayEnabled && config[$0].enabled } == true &&
-            !config.excludes(bundleID: frontmostBundleID, path: frontmostPath) &&
-            !IsSecureEventInputEnabled() && !suppressUntilRelease
-        applyLayer(layerHold.transition(to: layer, eligible: eligible))
+        guard config.overlayEnabled, !config.excludes(bundleID: frontmostBundleID, path: frontmostPath),
+              !IsSecureEventInputEnabled(), !suppressUntilRelease else {
+            applyLayer(layerHold.interrupt())
+            layerHold.reset(heldLayer: layer)
+            return
+        }
+        let enabled = layer.map { config[$0].enabled } == true
+        applyLayer(layerHold.transition(to: layer, enabled: enabled, at: ProcessInfo.processInfo.systemUptime))
     }
 
     private func cancelOverlayDelay() {
@@ -438,11 +443,9 @@ import IOKit.hid
             cancelOverlayDelay()
             let generation = holdGeneration
             let task = DispatchWorkItem { [weak self] in
-                guard let self, self.holdGeneration == generation,
-                      !IsSecureEventInputEnabled() else { return }
+                guard let self, self.holdGeneration == generation else { return }
                 self.updateFrontmostApplication()
-                guard !self.settings.config.excludes(bundleID: self.frontmostBundleID, path: self.frontmostPath)
-                else { self.updateLayer(); return }
+                self.updateLayer()
                 self.applyLayer(self.layerHold.delayElapsed(for: layer))
             }
             holdTask = task

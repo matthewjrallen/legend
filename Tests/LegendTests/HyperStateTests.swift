@@ -22,44 +22,119 @@ import Testing
 
 @Test func layerTransitionsReuseVisiblePresentation() {
     var state = LayerHoldState()
-    #expect(state.transition(to: .command, eligible: true) == .schedule(.command))
-    #expect(state.transition(to: .shiftCommand, eligible: true) == .schedule(.shiftCommand))
-    #expect(state.delayElapsed(for: .command) == .none)
-    #expect(state.delayElapsed(for: .shiftCommand) == .show(.shiftCommand))
-    #expect(state.transition(to: .command, eligible: true) == .show(.command))
-    #expect(state.transition(to: .command, eligible: true) == .none)
-    #expect(state.transition(to: .hyperkey, eligible: true) == .show(.hyperkey))
-    #expect(state.transition(to: nil, eligible: false) == .hide)
+    #expect(state.transition(to: .command, enabled: true, at: 0) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.1) == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 0.2) == .schedule(.command))
+    #expect(state.delayElapsed(for: .command) == .show(.command))
+    #expect(state.transition(to: .shiftCommand, enabled: true, at: 2) == .show(.shiftCommand))
+    #expect(state.transition(to: .command, enabled: true, at: 2.1) == .show(.command))
+    #expect(state.transition(to: .command, enabled: true, at: 2.2) == .none)
+    #expect(state.transition(to: .hyperkey, enabled: true, at: 2.3) == .show(.hyperkey))
+    #expect(state.transition(to: nil, enabled: false, at: 2.4) == .hide)
     #expect(state.visible == nil)
 }
 
-@Test func shortcutDismissesAndBlocksUntilRelease() {
-    var state = LayerHoldState()
-    for layer in [ModifierLayer.command, .hyperkey] {
-        #expect(state.transition(to: layer, eligible: true) == .schedule(layer))
-        #expect(state.shortcut() == .hide)
+@Test func onlyAQuickTapAndSecondHoldCanShowAnOverlay() {
+    for layer in ModifierLayer.allCases {
+        var state = LayerHoldState()
+        #expect(state.transition(to: layer, enabled: true, at: 0) == .none)
+        // Repeated flags or a long first hold cannot qualify.
+        #expect(state.transition(to: layer, enabled: true, at: 2) == .none)
         #expect(state.delayElapsed(for: layer) == .none)
-        #expect(state.transition(to: .shiftCommand, eligible: true) == .hide)
-        #expect(state.transition(to: nil, eligible: false) == .hide)
-        #expect(state.transition(to: layer, eligible: true) == .schedule(layer))
-        #expect(state.delayElapsed(for: layer) == .show(layer))
-        #expect(state.shortcut() == .hide)
+        #expect(state.transition(to: nil, enabled: false, at: 2.1) == .none)
+        #expect(state.transition(to: layer, enabled: true, at: 2.2) == .none)
+        #expect(state.transition(to: nil, enabled: false, at: 2.3) == .none)
+        // A gap of more than half a second expires the tap.
+        #expect(state.transition(to: layer, enabled: true, at: 3) == .none)
+        #expect(state.transition(to: nil, enabled: false, at: 3.1) == .none)
+        #expect(state.transition(to: layer, enabled: true, at: 3.2) == .schedule(layer))
         #expect(state.visible == nil)
-        #expect(state.transition(to: nil, eligible: false) == .hide)
+        #expect(state.delayElapsed(for: layer) == .show(layer))
     }
 }
 
-@Test func disabledAndExcludedLayersDoNotPresent() {
+@Test func interruptionClearsFirstTapAndCancelsPendingOrVisibleOverlay() {
     var state = LayerHoldState()
-    #expect(state.transition(to: .option, eligible: false) == .hide)
-    #expect(state.delayElapsed(for: .option) == .none)
-    #expect(state.transition(to: .optionShift, eligible: true) == .schedule(.optionShift))
+    #expect(state.transition(to: .command, enabled: true, at: 0) == .none)
+    #expect(state.interrupt() == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.1) == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 0.2) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.3) == .none)
+    #expect(state.interrupt() == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 0.4) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.5) == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 0.6) == .schedule(.command))
+    #expect(state.interrupt() == .hide)
+    #expect(state.delayElapsed(for: .command) == .none)
+    #expect(state.transition(to: .shiftCommand, enabled: true, at: 0.7) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.8) == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 0.9) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 1) == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 1.1) == .schedule(.command))
+    #expect(state.delayElapsed(for: .command) == .show(.command))
+    #expect(state.interrupt() == .hide)
+    #expect(state.transition(to: .shiftCommand, enabled: true, at: 3) == .none)
+}
+
+@Test func chordGesturesRequireTheSameLayerOnBothPresses() {
+    var state = LayerHoldState()
+    #expect(state.transition(to: .command, enabled: true, at: 0) == .none)
+    #expect(state.transition(to: .shiftCommand, enabled: true, at: 0.1) == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 0.2) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.25) == .none)
+    #expect(state.transition(to: .shift, enabled: false, at: 0.3) == .none)
+    #expect(state.transition(to: .shiftCommand, enabled: true, at: 0.4) == .schedule(.shiftCommand))
+    #expect(state.transition(to: .shift, enabled: false, at: 0.5) == .hide)
+    #expect(state.delayElapsed(for: .shiftCommand) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.55) == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 0.6) == .none)
+    #expect(state.delayElapsed(for: .command) == .none)
+}
+
+@Test func extendingSecondPressBeforeDelayCancelsOverlay() {
+    var state = LayerHoldState()
+    #expect(state.transition(to: .command, enabled: true, at: 0) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.1) == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 0.2) == .schedule(.command))
+    #expect(state.transition(to: .shiftCommand, enabled: true, at: 0.3) == .hide)
+    #expect(state.delayElapsed(for: .command) == .none)
+    #expect(state.delayElapsed(for: .shiftCommand) == .none)
+}
+
+@Test func hyperkeyCanBeDoublePressedWithShiftAlreadyHeld() {
+    var state = LayerHoldState()
+    #expect(state.transition(to: .shift, enabled: true, at: 0) == .none)
+    #expect(state.transition(to: .hyperkey, enabled: true, at: 0.1) == .none)
+    #expect(state.transition(to: .shift, enabled: true, at: 0.2) == .none)
+    #expect(state.transition(to: .hyperkey, enabled: true, at: 0.3) == .schedule(.hyperkey))
+    #expect(state.delayElapsed(for: .hyperkey) == .show(.hyperkey))
+}
+
+@Test func disabledLayersDoNotPresentOrArmAGesture() {
+    var state = LayerHoldState()
+    #expect(state.transition(to: .optionShift, enabled: false, at: 0) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.1) == .none)
+    #expect(state.transition(to: .optionShift, enabled: true, at: 0.2) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.3) == .none)
+    #expect(state.transition(to: .optionShift, enabled: true, at: 0.4) == .schedule(.optionShift))
     #expect(state.delayElapsed(for: .optionShift) == .show(.optionShift))
-    #expect(state.transition(to: .option, eligible: false) == .hide)
-    #expect(state.transition(to: .optionShift, eligible: true) == .schedule(.optionShift))
+    #expect(state.transition(to: .option, enabled: false, at: 2) == .hide)
+    #expect(state.transition(to: .optionShift, enabled: true, at: 2.1) == .schedule(.optionShift))
     #expect(state.delayElapsed(for: .optionShift) == .show(.optionShift))
-    #expect(state.transition(to: .optionShift, eligible: false) == .hide)
+    #expect(state.transition(to: .optionShift, enabled: false, at: 3) == .hide)
     #expect(state.visible == nil)
+}
+
+@Test func resettingWithAHeldModifierRequiresAFreshGesture() {
+    var state = LayerHoldState()
+    #expect(state.transition(to: .command, enabled: true, at: 0) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.1) == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 0.2) == .schedule(.command))
+    state.reset(heldLayer: .command)
+    #expect(state.delayElapsed(for: .command) == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 0.3) == .none)
+    #expect(state.transition(to: nil, enabled: false, at: 0.4) == .none)
+    #expect(state.transition(to: .command, enabled: true, at: 0.5) == .none)
 }
 
 @Test func physicalCombinationsAreDistinctFromHyperkey() {
