@@ -32,9 +32,10 @@ enum IconLibrary {
 
     static func app(at url: URL) -> AppReference? {
         guard url.isFileURL, url.pathExtension.lowercased() == "app", let bundle = Bundle(url: url) else { return nil }
-        let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ??
-            (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String) ??
-            url.deletingPathExtension().lastPathComponent
+        let names = ["CFBundleDisplayName", "CFBundleName"]
+            .compactMap { bundle.object(forInfoDictionaryKey: $0) as? String }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let name = names.first { !$0.isEmpty } ?? url.deletingPathExtension().lastPathComponent
         return AppReference(bundleID: bundle.bundleIdentifier, name: name, path: url.path)
     }
 
