@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Enabled Sparkle updates with a dedicated EdDSA key and a GitHub Pages feed at legend.matthewallen.me.
+- Added a project website and refreshed the GitHub README.
+
 ## 1.0.0
 
 - Added system-wide Hyperkey remapping with selectable triggers, optional Shift, tap behaviour, and temporary pause.

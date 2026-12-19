@@ -41,9 +41,11 @@ fi
 
 cp Resources/Info.plist "$contents/Info.plist"
 cp LICENSE "$contents/Resources/LICENSE.txt"
-if [[ -n ${SPARKLE_PUBLIC_KEY:-} ]]; then
+if [[ ${LEGEND_WITH_SPARKLE:-0} != 1 ]]; then
+    plutil -remove SUPublicEDKey "$contents/Info.plist"
+elif [[ -n ${SPARKLE_PUBLIC_KEY:-} ]]; then
     [[ ${LEGEND_WITH_SPARKLE:-0} == 1 && "$SPARKLE_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]]
-    plutil -insert SUPublicEDKey -string "$SPARKLE_PUBLIC_KEY" "$contents/Info.plist"
+    plutil -replace SUPublicEDKey -string "$SPARKLE_PUBLIC_KEY" "$contents/Info.plist"
 fi
 swift scripts/draw-icons.swift "$work/artwork"
 sips -s format icns "$work/artwork/Legend.png" --out "$contents/Resources/Legend.icns" >/dev/null
