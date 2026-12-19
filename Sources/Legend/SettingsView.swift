@@ -220,9 +220,9 @@ struct SettingsView: View {
                     Toggle("Enabled", isOn: $settings.config[settings.selectedLayer].enabled)
                         .toggleStyle(.switch)
                     Spacer()
-                    Text("Delay").foregroundStyle(.secondary)
+                    Text("Hold delay").foregroundStyle(.secondary)
                     Slider(value: $settings.config[settings.selectedLayer].holdDelay, in: 0.25...3, step: 0.05) {
-                        Text("Layer activation delay")
+                        Text("Hold delay after the second press")
                     }.labelsHidden().frame(width: 100)
                     Text(settings.config[settings.selectedLayer].holdDelay.formatted(.number.precision(.fractionLength(2))) + " s")
                         .monospacedDigit().foregroundStyle(.secondary)
@@ -463,7 +463,7 @@ struct SettingsView: View {
         Form {
             Section("Overlay") {
                 Toggle("Show visual overlay", isOn: $settings.config.overlayEnabled)
-                Text("Configure activation delays and enable individual layers in Keyboard.")
+                Text("Tap the modifier or chord, then quickly press it again and hold. Set hold delays and enable individual layers in Keyboard.")
                     .font(.callout).foregroundStyle(.secondary)
                 slider("Key height", $settings.config.overlayScale, range: 0.65...1.25)
                 slider("Opacity", $settings.config.overlayOpacity, range: 0.55...1)

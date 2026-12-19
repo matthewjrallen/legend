@@ -88,52 +88,95 @@ struct PhysicalModifierState {
     }
 }
 
-/// A single overlay session, independent of modifier remapping.
+/// Recognizes a tap followed by a held press of the same layer.
 struct LayerHoldState {
     enum Effect: Equatable {
         case none, hide, schedule(ModifierLayer), show(ModifierLayer)
     }
 
-    private(set) var candidate: ModifierLayer?
-    private(set) var visible: ModifierLayer?
-    private(set) var blocked = false
-
-    mutating func transition(to layer: ModifierLayer?, eligible: Bool) -> Effect {
-        if layer == nil {
-            self = Self()
-            return .hide
-        }
-        guard !blocked, eligible else {
-            candidate = nil
-            visible = nil
-            return .hide
-        }
-        guard candidate != layer, let layer else { return .none }
-        candidate = layer
-        if visible != nil {
-            visible = layer
-            return .show(layer)
-        }
-        return .schedule(layer)
+    private struct Press {
+        let startedAt: TimeInterval
+        var tapLayer: ModifierLayer?
     }
 
-    mutating func shortcut() -> Effect {
-        guard candidate != nil || visible != nil else {
-            // A shortcut may have been used in a disabled intermediate layer.
-            blocked = true
-            return .hide
+    private static let tapInterval: TimeInterval = 0.5
+    private var heldLayer: ModifierLayer?
+    private var press: Press?
+    private var firstTap: (layer: ModifierLayer, releasedAt: TimeInterval)?
+    private var candidate: ModifierLayer?
+    private(set) var visible: ModifierLayer?
+    private var presented = false
+
+    mutating func transition(to layer: ModifierLayer?, enabled: Bool, at time: TimeInterval) -> Effect {
+        let previous = heldLayer
+        heldLayer = layer
+        guard previous != layer else { return enabled ? .none : hide() }
+
+        // Standard chords finish on full release. Hyperkey has its own trigger,
+        // so, for example, Shift can stay down between two Hyperkey presses.
+        guard let layer, previous != .hyperkey || presented else {
+            if let press {
+                if let tapLayer = press.tapLayer, time - press.startedAt <= Self.tapInterval {
+                    firstTap = (tapLayer, time)
+                } else {
+                    firstTap = nil
+                }
+            }
+            press = nil
+            presented = false
+            return hide()
         }
-        blocked = true
-        candidate = nil
-        visible = nil
-        return .hide
+
+        if presented {
+            guard enabled else { return hide() }
+            if visible != nil {
+                visible = layer
+                return .show(layer)
+            }
+            candidate = layer
+            return .schedule(layer)
+        }
+
+        if previous == nil || layer == .hyperkey { press = Press(startedAt: time) }
+        // Releasing part of a chord never counts as pressing a different layer.
+        if let previous, layer != .hyperkey, layer.rawValue & previous.rawValue == layer.rawValue {
+            return hide()
+        }
+        guard press != nil else { return .none }
+        press?.tapLayer = enabled ? layer : nil
+        if enabled, let firstTap, firstTap.layer == layer,
+           time - firstTap.releasedAt <= Self.tapInterval {
+            self.firstTap = nil
+            candidate = layer
+            return .schedule(layer)
+        }
+        return hide()
+    }
+
+    mutating func interrupt() -> Effect {
+        press = nil
+        firstTap = nil
+        presented = false
+        return hide()
     }
 
     mutating func delayElapsed(for layer: ModifierLayer) -> Effect {
-        guard !blocked, candidate == layer, visible == nil else { return .none }
+        guard candidate == layer else { return .none }
+        candidate = nil
+        presented = true
         visible = layer
         return .show(layer)
     }
 
-    mutating func reset() { self = Self() }
+    mutating func reset(heldLayer: ModifierLayer? = nil) {
+        self = Self()
+        self.heldLayer = heldLayer
+    }
+
+    private mutating func hide() -> Effect {
+        guard candidate != nil || visible != nil else { return .none }
+        candidate = nil
+        visible = nil
+        return .hide
+    }
 }

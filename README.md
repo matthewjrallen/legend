@@ -10,7 +10,7 @@
   <p>macOS 14+ · Apple Silicon and Intel</p>
 </div>
 
-Legend maps a physical modifier to **Hyperkey**. Hold it (or an enabled standard modifier combination) to see a keyboard you can decorate with the shortcuts you already use in Alfred, Shotbolt, Antinote, or macOS. Your existing apps continue to handle their shortcuts. The selected remapping trigger remains dedicated to Hyperkey; use the other side of that modifier for normal shortcuts.
+Legend maps a physical modifier to **Hyperkey**. Tap and release it, then quickly press it again and hold to see a keyboard you can decorate with the shortcuts you already use in Alfred, Shotbolt, Antinote, or macOS. Enabled standard modifier combinations use the same gesture. Your existing apps continue to handle their shortcuts. Use the other side of the Hyperkey trigger for normal shortcuts.
 
 <p align="center">
   <img src="docs/assets/keyboard-preview.png" alt="Legend keyboard in larger icon mode, with the Shift-revealed action labels shown underneath." width="880">
@@ -21,7 +21,7 @@ Legend maps a physical modifier to **Hyperkey**. Hold it (or an enabled standard
 1. Download the DMG from [GitHub Releases](https://github.com/matthewjrallen/legend/releases/latest) and drag Legend into Applications. See the release notes for the build’s signing status.
 2. Open Legend and grant **Accessibility** permission. The Caps Lock trigger also needs **Input Monitoring**.
 3. Press **Right Option** with a shortcut you already use. By default, Legend sends **⌃⌥⇧⌘**. You can change the trigger or omit Shift in **Settings → Hyperkey**.
-4. Hold the trigger for a second to open the overlay. In **Settings → Keyboard**, select UK ISO or US ANSI and choose the Hyperkey or standard modifier layer, then click a key to decorate it. Standard layers are disabled initially; enable the ones you want.
+4. Tap the trigger, then press it again quickly and hold for a second to open the overlay. In **Settings → Keyboard**, select UK ISO or US ANSI and choose the Hyperkey or standard modifier layer, then click a key to decorate it. Standard layers are disabled initially. Enable the ones you want.
 
 ## Make it yours
 
