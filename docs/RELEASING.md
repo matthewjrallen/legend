@@ -16,6 +16,8 @@ The release environment has a secret named `SPARKLE_PRIVATE_KEY`. Its matching p
 4. Verify the DMG and the [HTTPS appcast](https://legend.matthewallen.me/appcast.xml). The workflow signs and verifies the ZIP, attaches the assets to the release, and deploys the accumulated feed and website.
 5. If asset publication succeeds but Pages deployment fails, rerun the failed deployment job. Each release retains its generated appcast as a recovery asset.
 
+To correct release notes for an already published version, update its file in `docs/releases` and run the same workflow with the current version and **Refresh the live release notes without publishing a new build** selected. The workflow embeds the notes in the live appcast and preserves the existing update archives.
+
 To test a local build with the updater, run `LEGEND_WITH_SPARKLE=1 scripts/build-app.sh`. A standard development build omits Sparkle. For a separate local QA app, run `LEGEND_TEST_BUILD=1 LEGEND_NATIVE_ONLY=1 scripts/build-app.sh`; this does not modify the production bundle identifier, Sparkle key or release workflow. Early manual-testing builds before 1.1.0 require a manual install of a Sparkle-enabled release before they can receive automatic updates.
 
 See [Sparkle’s publishing guide](https://sparkle-project.org/documentation/publishing/).
