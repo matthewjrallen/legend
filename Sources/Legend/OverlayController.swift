@@ -19,26 +19,36 @@ import SwiftUI
 
     init(settings: LegendSettings) { self.settings = settings }
 
-    func show(preview: Bool = false) {
+    func show(layer: ModifierLayer = .hyperkey, preview: Bool = false) {
         let config = settings.config
         guard !preview || !heldPresentation else { return }
-        guard let screen = targetScreen(config.display) else { return }
+        // Keep the existing screen, window and hosting view for a live layer change.
+        let switching = heldPresentation && !preview && panel?.isVisible == true
+        guard let screen = (switching ? panel?.screen : nil) ?? targetScreen(config.display) else { return }
         let panel = panel ?? makePanel()
         self.panel = panel
         let frame = screen.visibleFrame
         let width = frame.width - 24
         let unit = KeyboardView.unit(fitting: width - 2 * OverlaySurface.horizontalInset,
                                      config: config, showsNavigation: config.showNavigation)
-        let rows = CGFloat(6 + KeyboardGeometry.overlayExtras(config).count)
+        let rows = CGFloat(6 + KeyboardGeometry.overlayExtras(config, layer: layer).count)
         let maxKeyHeight = (frame.height * 0.78 - 72) / (rows * 1.12)
         let keyHeight = min(maxKeyHeight, min(82, max(36, unit * 0.91)) * config.overlayScale)
-        let host = NSHostingView(rootView: OverlaySurface(config: config, width: width, unit: unit,
-                                                           keyHeight: keyHeight, labels: labels))
-        panel.contentView = host
+        let surface = OverlaySurface(config: config, width: width, unit: unit,
+                                     keyHeight: keyHeight, layer: layer, labels: labels)
+        let host: NSHostingView<OverlaySurface>
+        if switching, let existing = panel.contentView as? NSHostingView<OverlaySurface> {
+            host = existing
+            host.rootView = surface
+        } else {
+            host = NSHostingView(rootView: surface)
+            panel.contentView = host
+        }
         let size = host.fittingSize
         panel.setFrame(NSRect(x: frame.minX + 12, y: frame.midY - size.height / 2,
                               width: width, height: size.height), display: true)
         heldPresentation = !preview
+        if switching { return }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let opacity = config.overlayOpacity
         presentations += 1
@@ -56,6 +66,10 @@ import SwiftUI
             previewTimer = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
         }
+    }
+
+    func hideHeldPresentation() {
+        if heldPresentation { hide() }
     }
 
     func hide(immediate: Bool = false) {
